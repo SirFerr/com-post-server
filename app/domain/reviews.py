@@ -1,6 +1,7 @@
 """One transaction for API and web moderation decisions."""
 import json
 from datetime import datetime, timezone
+from math import isclose
 
 from fastapi import HTTPException
 from sqlalchemy import func, or_, select, update
@@ -103,10 +104,21 @@ def _adjust_decision_points(db: Session, actor: User, user: User, review: Review
     ))
 
 
+def _same_annotations(old_boxes: list, new_boxes: list) -> bool:
+    if len(old_boxes) != len(new_boxes):
+        return False
+    # Web clients round coordinates and Android stores them as floats.
+    return all(
+        (old.get("label") or "contamination") == (new.get("label") or "contamination")
+        and all(isclose(float(old[key]), float(new[key]), rel_tol=0, abs_tol=1e-6) for key in ("x", "y", "width", "height"))
+        for old, new in zip(old_boxes, new_boxes, strict=True)
+    )
+
+
 def recheck_review(
     db: Session, actor: User, review_id: str, *, approved: bool,
     annotations: list | None = None, administrator_override: bool = False,
-    expected_status: ReviewStatus | None = None,
+    expected_status: ReviewStatus | None = None, response_comment: str | None = None,
 ):
     review = db.scalar(select(Review).where(Review.id == review_id).with_for_update())
     if not review:
@@ -118,13 +130,16 @@ def recheck_review(
     open_appeal = review.appeal_status == "PENDING"
     if not administrator_override and not open_appeal:
         raise HTTPException(409, "Апелляция уже рассмотрена или не подавалась")
+    response_comment = (response_comment or "").strip()
+    if len(response_comment) > 1000:
+        raise HTTPException(422, "Ответ на апелляцию должен содержать не более 1000 символов")
 
     previous_status = review.status
     new_status = ReviewStatus.APPROVED if approved else ReviewStatus.REJECTED
     status_changed = new_status != previous_status
     previous_annotations = json.loads(review.annotations or "[]")
     new_annotations = [] if approved else (previous_annotations if annotations is None else annotations)
-    changed = status_changed or new_annotations != previous_annotations
+    changed = status_changed or not _same_annotations(previous_annotations, new_annotations)
     now = datetime.now(timezone.utc)
     if changed:
         review.status = new_status
@@ -155,6 +170,7 @@ def recheck_review(
             _adjust_decision_points(db, actor, user, review, approved=approved)
     if open_appeal:
         review.appeal_status = "CHANGED" if changed else "UPHELD"
+        review.appeal_response = response_comment or None
         review.appeal_resolved_at = now
     action = "REVIEW_OVERRIDDEN" if administrator_override else "REVIEW_APPEAL_RESOLVED"
     audit(db, actor, "review", review.id, action, {

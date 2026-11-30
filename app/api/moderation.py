@@ -33,6 +33,7 @@ def review_payload(db: Session, review: Review) -> dict:
         "violation_reason": review.violation_reason,
         "appeal_status": review.appeal_status,
         "appeal_reason": review.appeal_reason,
+        "appeal_response": review.appeal_response,
         "appeal_submitted_at": review.appeal_submitted_at,
         "reviewer_name": (reviewer.full_name or reviewer.email) if reviewer else None,
         "user_name": session.user.full_name or session.user.email,
@@ -70,7 +71,10 @@ def moderate(review_id: str, data: ModerateRequest, db: Session = Depends(get_db
 def review_appeal(review_id: str, data: ModerateRequest, db: Session = Depends(get_db), moderator: User = Depends(require_roles(Role.MODERATOR, Role.ADMIN))):
     if data.create_incident:
         raise HTTPException(422, "Создайте технический инцидент отдельно")
-    return recheck_review(db, moderator, review_id, approved=data.approved, annotations=data.annotations)
+    annotations = data.annotations if "annotations" in data.model_fields_set else None
+    return recheck_review(
+        db, moderator, review_id, approved=data.approved, annotations=annotations, response_comment=data.comment,
+    )
 
 
 @router.post("/violations/{violation_id}/cancel")

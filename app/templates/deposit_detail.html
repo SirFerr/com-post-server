@@ -14,6 +14,10 @@
   <h2>Апелляция</h2>
   <p><span class="status {{ 'warn' if review.appeal_status == 'PENDING' else 'ok' }}">{{ {'PENDING': 'На рассмотрении', 'UPHELD': 'Решение оставлено в силе', 'CHANGED': 'Решение изменено'}[review.appeal_status] }}</span></p>
   <p class="appeal-reason">{{ review.appeal_reason }}</p>
+  {% if review.appeal_response %}
+  <h3>Ответ модератора</h3>
+  <p class="appeal-reason">{{ review.appeal_response }}</p>
+  {% endif %}
 </section>
 {% endif %}
 {% if review and review.status.value != 'PENDING' and actor.role.value == 'ADMIN' %}

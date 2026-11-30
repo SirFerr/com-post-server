@@ -36,6 +36,9 @@
         <form method="post" action="/web/reviews/{{ row.review.id }}{{ '/appeal' if appeal else '' }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="annotations" value="{{ row.annotations|e }}">
+          {% if appeal %}
+          <label>Причина решения<textarea name="comment" rows="3" maxlength="1000"></textarea></label>
+          {% endif %}
           <div class="review-actions"><button name="action" value="APPROVE" formnovalidate>Нарушений нет</button><button class="danger" name="action" value="CONTAMINATION" formnovalidate>Обнаружено загрязнение</button></div>
           {% if not appeal %}<button type="button" class="incident-toggle" data-action="toggle-incident">Обнаружен другой инцидент</button>
           <div class="incident-create" hidden>

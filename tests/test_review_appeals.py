@@ -1,3 +1,5 @@
+import json
+
 from sqlalchemy import select
 
 from app.database import SessionLocal
@@ -81,3 +83,36 @@ def test_admin_override_requires_own_password_and_preserves_manual_block(client)
         assert db.get(User, "user-1").is_blocked
         ledger = db.scalars(select(ScoreTransaction).where(ScoreTransaction.review_id == "manual")).all()
         assert sorted(row.amount for row in ledger) == [0, 10]
+
+def test_appeal_rejection_preserves_annotations_and_shows_reply(client):
+    user = {"Authorization": f"Bearer {token(client)}"}
+    staff = {"Authorization": f"Bearer {token(client, 'moderator@example.com')}"}
+    seed_review("upheld")
+    box = {"x": 0.123456789, "y": 0.25, "width": 0.25, "height": 0.25, "label": "contamination"}
+    path = "/moderation/reviews/upheld"
+    assert client.post(path, headers=staff, json={"approved": False, "annotations": [box]}).status_code == 200
+    assert client.post(
+        "/profile/deposits/upheld/appeal", headers=user, json={"reason": "Проверьте пакет внутри люка"},
+    ).status_code == 201
+    assert client.post(
+        f"{path}/appeal", headers=staff, json={"approved": False, "comment": "Я" * 1001},
+    ).status_code == 422
+    assert client.get("/moderation/reviews", headers=staff).json()[0]["appeal_status"] == "PENDING"
+
+    client.post("/web/login", data={"email": "moderator@example.com", "password": "Password1!"})
+    assert "Причина решения" in client.get("/web/moderation").text
+    reply = "Внутри люка на фото видна пластиковая плёнка."
+    assert client.post("/web/reviews/upheld/appeal", data={
+        "action": "CONTAMINATION",
+        "annotations": json.dumps([dict(box, x=round(box["x"], 6))]),
+        "comment": f" {reply} ",
+        "csrf_token": client.cookies["compost_csrf"],
+    }, follow_redirects=False).status_code == 303
+    deposit = client.get("/profile/deposits", headers=user).json()[0]
+    assert deposit["appeal_status"] == "UPHELD" and deposit["appeal_response"] == reply
+    assert deposit["annotations"] == [box]
+    assert reply in client.get("/web/deposits/upheld").text
+    assert client.get("/moderation/history", headers=staff).json()[0]["appeal_response"] == reply
+    assert client.post(f"{path}/appeal", headers=staff, json={"approved": False, "comment": "Другой ответ"}).status_code == 409
+    score = client.get("/profile/score", headers=user).json()
+    assert (score["total_uploads"], len(score["transactions"])) == (1, 1)

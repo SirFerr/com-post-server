@@ -145,6 +145,7 @@ def deposit_history(db: Session = Depends(get_db), user: User = Depends(current_
                 "reviewed_at": review.reviewed_at if review else None,
                 "appeal_status": review.appeal_status if review else None,
                 "appeal_reason": review.appeal_reason if review else None,
+                "appeal_response": review.appeal_response if review else None,
                 "decision_points": review.decision_points if review else None,
             }
         )

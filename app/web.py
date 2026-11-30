@@ -1020,14 +1020,18 @@ def moderate_review(request: Request, review_id: str, action: str = Form(), comm
 
 @router.post("/reviews/{review_id}/appeal")
 def moderate_web_appeal(
-    request: Request, review_id: str, action: str = Form(), annotations: str = Form("[]"),
+    request: Request, review_id: str, action: str = Form(), annotations: str | None = Form(None),
+    comment: str = Form("", max_length=1000),
     csrf_token: str = Form(), db: Session = Depends(get_db), actor: User = Depends(web_current_user),
 ):
     csrf(request, csrf_token)
     require_role(actor, Role.ADMIN, Role.MODERATOR)
     if action not in {"APPROVE", "CONTAMINATION"}:
         raise HTTPException(422, "Неизвестное действие")
-    recheck_review(db, actor, review_id, approved=action == "APPROVE", annotations=normalized_annotations(annotations))
+    recheck_review(
+        db, actor, review_id, approved=action == "APPROVE",
+        annotations=normalized_annotations(annotations) if annotations is not None else None, response_comment=comment,
+    )
     return RedirectResponse("/web/moderation", 303)
 
 

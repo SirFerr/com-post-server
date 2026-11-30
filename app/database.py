@@ -38,6 +38,7 @@ def migrate_schema() -> None:
     for name, column_type in (
         ("appeal_status", "VARCHAR(16)"),
         ("appeal_reason", "VARCHAR(1000)"),
+        ("appeal_response", "VARCHAR(1000)"),
         ("appeal_submitted_at", timestamp_type),
         ("appeal_resolved_at", timestamp_type),
         ("decision_points", "INTEGER"),

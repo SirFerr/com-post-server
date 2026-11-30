@@ -119,6 +119,7 @@ class Review(Base):
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     appeal_status: Mapped[str | None] = mapped_column(String(16), nullable=True)
     appeal_reason: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    appeal_response: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     appeal_submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     appeal_resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     decision_points: Mapped[int | None] = mapped_column(Integer, nullable=True)

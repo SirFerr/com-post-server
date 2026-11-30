@@ -1,5 +1,6 @@
 import json
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -13,15 +14,25 @@ MODEL_DIR.mkdir(parents=True, exist_ok=True)
 MODEL_REFRESH_SECONDS = 30
 
 
+@dataclass(frozen=True)
+class LoadedModel:
+    session: ort.InferenceSession
+    metadata: dict[str, Any]
+
+    @property
+    def name(self) -> str:
+        return f"trained-{self.metadata['run_id']}"
+
+
 class ModelRegistry:
     def __init__(self) -> None:
-        self.session: ort.InferenceSession | None = None
-        self.metadata: dict[str, Any] | None = None
+        self.active: LoadedModel | None = None
         self.checked_at = 0.0
 
     @property
     def model_name(self) -> str:
-        return f"trained-{self.metadata['run_id']}" if self.metadata else "color-heuristic-v1"
+        active = self.active
+        return active.name if active else "color-heuristic-v1"
 
     def refresh(self) -> None:
         if time.monotonic() - self.checked_at < MODEL_REFRESH_SECONDS:
@@ -35,12 +46,13 @@ class ModelRegistry:
             )
         except Exception:
             return
-        if self.metadata == metadata and self.session is not None:
+        if self.active and self.active.metadata == metadata:
             return
         model_path = MODEL_DIR / f"{metadata['run_id']}.onnx"
-        storage.download_file(settings.s3_bucket, "ml/active/model.onnx", str(model_path))
-        self.session = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
-        self.metadata = metadata
+        artifact_key = metadata.get("model_key", "ml/active/model.onnx")
+        storage.download_file(settings.s3_bucket, artifact_key, str(model_path))
+        session = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
+        self.active = LoadedModel(session, metadata)
 
 
 registry = ModelRegistry()

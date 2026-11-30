@@ -911,6 +911,9 @@ def deploy_training_run_page(
     readiness = training_readiness(json.loads(dataset.manifest)) if dataset else {"deployable": False}
     if not metrics.get("production_eligible") or not readiness["deployable"]:
         raise HTTPException(409, "Экспериментальную модель нельзя публиковать без независимой тестовой выборки")
+    confidence_threshold = metrics.get("confidence_threshold", 0.35)
+    if type(confidence_threshold) not in (int, float) or not 0 < confidence_threshold < 1:
+        raise HTTPException(409, "Порог уверенности модели некорректен")
     client = boto3.client(
         "s3",
         endpoint_url=get_settings().s3_endpoint,
@@ -924,7 +927,12 @@ def deploy_training_run_page(
             Key=f"ml/active/{name}",
         )
     active = json.dumps(
-        {"run_id": run.id, "dataset_version": run.dataset_version, "deployed_at": datetime.now(timezone.utc).isoformat()},
+        {
+            "run_id": run.id, "dataset_version": run.dataset_version,
+            "deployed_at": datetime.now(timezone.utc).isoformat(),
+            "confidence_threshold": confidence_threshold,
+            "model_key": f"{run.artifact_prefix}/model.onnx",
+        },
         ensure_ascii=False,
     ).encode()
     client.put_object(

@@ -31,7 +31,7 @@ def health():
     return {
         "status": "ok",
         "model": registry.model_name,
-        "trained_model_active": registry.metadata is not None,
+        "trained_model_active": registry.active is not None,
     }
 
 

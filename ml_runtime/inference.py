@@ -8,9 +8,16 @@ def trained_prediction(image: Image.Image) -> dict | None:
     from ml_runtime.registry import registry
 
     registry.refresh()
-    session = registry.session
-    if session is None:
+    active = registry.active
+    if active is None:
         return None
+    return prediction_from_session(
+        image, active.session, confidence_threshold=active.metadata.get("confidence_threshold", 0.35),
+        model_name=active.name,
+    )
+
+
+def prediction_from_session(image: Image.Image, session, *, confidence_threshold: float, model_name: str) -> dict:
     input_name = session.get_inputs()[0].name
     output = np.asarray(session.run(None, {input_name: prepare(image)})[0])
     detections = output[0] if output.ndim == 3 else output
@@ -19,18 +26,18 @@ def trained_prediction(image: Image.Image) -> dict | None:
     scores = detections[:, 4]
     scores = scores[np.isfinite(scores)]
     confidence = float(scores.max()) if scores.size else 0.0
-    if confidence >= 0.35:
+    if confidence >= confidence_threshold:
         return {
             "status": "LIKELY_INVALID",
             "confidence": round(confidence, 4),
             "violations": ["CONTAMINATION"],
-            "model": registry.model_name,
+            "model": model_name,
         }
     return {
         "status": "LIKELY_VALID",
         "confidence": round(1 - confidence, 4),
         "violations": [],
-        "model": registry.model_name,
+        "model": model_name,
     }
 
 

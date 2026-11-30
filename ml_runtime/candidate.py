@@ -5,6 +5,8 @@ from typing import Literal
 import onnxruntime as ort
 from pydantic import BaseModel, Field
 
+from app.domain.ml import MLTestCounts
+
 
 class CandidateReport(BaseModel):
     status: Literal["EXPERIMENTAL"]
@@ -13,6 +15,7 @@ class CandidateReport(BaseModel):
     onnx_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     image_size: Literal[640]
     confidence_threshold: float = Field(gt=0, lt=1)
+    test: MLTestCounts | None = None
 
 
 def load_candidate(directory: Path) -> tuple[ort.InferenceSession, CandidateReport]:

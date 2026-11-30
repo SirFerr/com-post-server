@@ -48,7 +48,10 @@ class RateLimitMiddleware:
     @staticmethod
     def _limit(request: Request) -> tuple[int, int] | None:
         path = request.url.path.rstrip("/")
-        if request.method == "POST" and path in {"/auth/login", "/auth/register", "/auth/refresh", "/web/login"}:
+        password_confirmation = path.startswith("/web/ml/runs/") and path.endswith("/deploy")
+        if request.method == "POST" and (
+            password_confirmation or path in {"/auth/login", "/auth/register", "/auth/refresh", "/web/login"}
+        ):
             return 60, 60
         if request.method == "POST" and ("photo" in path or path.startswith("/incidents") or "/incident-report" in path or path == "/web/storage/upload"):
             return 30, 60

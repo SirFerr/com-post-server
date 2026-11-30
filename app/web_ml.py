@@ -10,12 +10,13 @@ from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .database import get_db
-from .ml_dataset import build_dataset_manifest, freeze_dataset_version, training_readiness
+from .domain.ml import MLTestCounts
+from .ml_dataset import freeze_dataset_version, training_readiness
 from .models import (
     AccessSession, Composter, DatasetVersion, MLDatasetPhotoArchive, MLDatasetSample,
-    MLDatasetSampleArchive, ModelTrainingRun, Review, ReviewStatus, Role, User,
+    MLDatasetSampleArchive, MLReviewAnnotation, ModelTrainingRun, Review, ReviewStatus, Role, User,
 )
-from .security import web_current_user
+from .security import verify_password, web_current_user
 from .services import audit, photo_url, store_photo
 from .web import templates
 from .web_support.security import csrf, require_role, web_csrf_token
@@ -28,18 +29,41 @@ def page_context(request: Request, actor: User, **values) -> dict:
     return {"actor": actor, "csrf_token": web_csrf_token(request), **values}
 
 
+def active_model_test(db: Session, service_status: dict) -> MLTestCounts | None:
+    if service_status.get("status") != "ok":
+        return None
+    try:
+        if service_status.get("experimental"):
+            return MLTestCounts.model_validate(service_status.get("test_counts"))
+        prefix = "trained-"
+        model = service_status.get("model")
+        if not isinstance(model, str) or not model.startswith(prefix):
+            return None
+        run = db.get(ModelTrainingRun, model.removeprefix(prefix))
+        report = json.loads(run.metrics or "{}") if run else None
+        metrics = report.get("image_metrics") if isinstance(report, dict) else None
+        if not isinstance(metrics, dict) or metrics.get("split") != "test":
+            return None
+        contaminated = metrics["contaminated_images"]
+        clean = metrics["clean_images"]
+        return MLTestCounts(
+            contaminated=contaminated,
+            clean=clean,
+            detected=round(contaminated * metrics["contamination_image_recall"]),
+            false_alarms=round(clean * metrics["clean_image_false_positive_rate"]),
+        )
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+
+
 @router.get("/ml")
 def ml_page(request: Request, db: Session = Depends(get_db), actor: User = Depends(web_current_user)):
     require_role(actor, Role.ADMIN)
-    dataset = build_dataset_manifest(db)
-    summary = dataset["summary"]
     versions = list(db.scalars(select(DatasetVersion).order_by(DatasetVersion.version.desc())).all())
     version_readiness = [
         {"version": row, "readiness": training_readiness(json.loads(row.manifest))}
         for row in versions
     ]
-    trainable_versions = [item for item in version_readiness if item["readiness"]["trainable"]]
-    latest_version_readiness = version_readiness[0]["readiness"] if version_readiness else None
     runs = list(db.scalars(select(ModelTrainingRun).order_by(ModelTrainingRun.created_at.desc()).limit(20)).all())
     deployable_versions = {item["version"].version for item in version_readiness if item["readiness"]["deployable"]}
     publishable_run_ids = {
@@ -61,17 +85,12 @@ def ml_page(request: Request, db: Session = Depends(get_db), actor: User = Depen
         page_context(
             request,
             actor,
-            reviewed=summary["samples"],
-            annotated=summary["annotated"],
-            approved=summary["labels"].get("clean", 0),
-            contaminated=summary["labels"].get("contamination", 0),
-            versions=versions,
-            latest_version=versions[0] if versions else None,
-            latest_version_readiness=latest_version_readiness,
-            trainable_versions=trainable_versions,
+            versions=version_readiness,
+            training_in_progress=any(run.status in {"QUEUED", "RUNNING"} for run in runs),
             runs=runs,
             publishable_run_ids=publishable_run_ids,
             service_status=service_status,
+            model_test=active_model_test(db, service_status),
         ),
     )
 
@@ -88,6 +107,9 @@ def create_dataset_page(request: Request, db: Session = Depends(get_db), actor: 
                 identifier = f"review:{identifier}"
             if identifier:
                 sample_usage.setdefault(identifier, []).append(version.version)
+    trained_versions = set(db.scalars(select(ModelTrainingRun.dataset_version).where(
+        ModelTrainingRun.status.in_(["PASSED", "REJECTED"]),
+    )))
 
     archived_ids = set(db.scalars(select(MLDatasetPhotoArchive.source_key)).all())
     archived_ids |= {f"manual:{value}" for value in db.scalars(select(MLDatasetSampleArchive.sample_id)).all()}
@@ -107,21 +129,24 @@ def create_dataset_page(request: Request, db: Session = Depends(get_db), actor: 
         })
 
     reviewed = list(db.execute(
-        select(Review, AccessSession)
+        select(Review, AccessSession, MLReviewAnnotation.annotations)
         .join(AccessSession, Review.session_id == AccessSession.id)
+        .outerjoin(MLReviewAnnotation, Review.id == MLReviewAnnotation.review_id)
         .where(Review.status != ReviewStatus.PENDING)
         .order_by(func.coalesce(Review.reviewed_at, Review.created_at).desc())
     ).all())
-    composter_ids = {session.composter_id for _, session in reviewed}
+    composter_ids = {session.composter_id for _, session, _ in reviewed}
     composters = {row.id: row for row in db.scalars(select(Composter).where(Composter.id.in_(composter_ids))).all()} if composter_ids else {}
-    for review, session in reviewed:
+    for review, session, corrected in reviewed:
         source_key = f"review:{review.id}"
         composter = composters.get(session.composter_id)
+        rejected = review.status == ReviewStatus.REJECTED
         rows.append({
             "id": source_key,
             "photo_url": photo_url(review.photo_key),
-            "label": "CONTAMINATION" if review.status == ReviewStatus.REJECTED else "CLEAN",
-            "annotations": normalized_annotations(review.annotations),
+            "label": "CONTAMINATION" if rejected else "CLEAN",
+            "annotations": normalized_annotations(corrected if rejected and corrected is not None else review.annotations),
+            "editable_review_id": review.id if rejected and source_key not in archived_ids else None,
             "source_type": "moderated",
             "source": f"Модерация · {composter.name if composter else session.composter_id}",
             "created_at": review.reviewed_at or review.created_at,
@@ -129,6 +154,8 @@ def create_dataset_page(request: Request, db: Session = Depends(get_db), actor: 
             "archived": source_key in archived_ids,
         })
     rows.sort(key=lambda row: row["created_at"].isoformat() if row["created_at"] else "", reverse=True)
+    for row in rows:
+        row["trained"] = not trained_versions.isdisjoint(row["used_versions"])
     return templates.TemplateResponse(
         request,
         "ml_dataset_create.html",
@@ -137,13 +164,33 @@ def create_dataset_page(request: Request, db: Session = Depends(get_db), actor: 
             actor,
             ml_samples=rows,
             unused_samples=sum(not row["archived"] and not row["used_versions"] for row in rows),
-            used_samples=sum(not row["archived"] and bool(row["used_versions"]) for row in rows),
-            archived_samples=sum(row["archived"] for row in rows),
-            moderated_samples=sum(row["source_type"] == "moderated" and not row["archived"] for row in rows),
-            annotated_samples=sum(bool(row["annotations"]) and not row["archived"] for row in rows),
-            unannotated_samples=sum(not row["annotations"] and not row["archived"] for row in rows),
         ),
     )
+
+
+@router.post("/ml/reviews/{review_id}/annotations")
+def edit_review_annotations(
+    request: Request,
+    review_id: str,
+    annotations: str = Form(),
+    csrf_token: str = Form(),
+    db: Session = Depends(get_db),
+    actor: User = Depends(web_current_user),
+):
+    csrf(request, csrf_token)
+    require_role(actor, Role.ADMIN)
+    review = db.get(Review, review_id, with_for_update=True)
+    if not review or review.status != ReviewStatus.REJECTED or db.get(MLDatasetPhotoArchive, f"review:{review_id}"):
+        raise HTTPException(404, "Фото недоступно для разметки")
+    boxes = normalized_annotations(annotations)
+    if not boxes:
+        raise HTTPException(422, "Отметьте хотя бы одно загрязнение")
+    db.merge(MLReviewAnnotation(
+        review_id=review_id, annotations=json.dumps(boxes, ensure_ascii=False), updated_by=actor.id,
+    ))
+    audit(db, actor, "review", review_id, "ML_ANNOTATIONS_UPDATED", {"boxes": len(boxes)})
+    db.commit()
+    return {"boxes": boxes}
 
 
 @router.post("/ml/samples")
@@ -294,11 +341,14 @@ def deploy_training_run_page(
     request: Request,
     run_id: str,
     csrf_token: str = Form(),
+    password: str = Form(""),
     db: Session = Depends(get_db),
     actor: User = Depends(web_current_user),
 ):
     csrf(request, csrf_token)
     require_role(actor, Role.ADMIN)
+    if not password or not verify_password(password, actor.password_hash):
+        raise HTTPException(403, "Неверный пароль")
     run = db.get(ModelTrainingRun, run_id)
     if not run or run.status != "PASSED" or not run.artifact_prefix:
         raise HTTPException(409, "Кандидат не прошёл контроль качества")

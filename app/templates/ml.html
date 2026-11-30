@@ -12,84 +12,69 @@
     <h1>Управление ML</h1>
   </header>
 
-  <div class="ml-overview">
-    <section class="panel ml-active" aria-labelledby="ml-active-title">
-      <div class="ml-card-title">
-        <h2 id="ml-active-title">Активная модель</h2>
-        <span class="status {{ 'ok' if online else 'off' }}">
-          {{ 'Сервис работает' if online else 'Сервис недоступен' }}
-        </span>
-      </div>
+  <section class="panel ml-active" aria-labelledby="ml-active-title">
+    <div class="ml-card-title">
+      <h2 id="ml-active-title">Активная модель</h2>
       {% if online %}
       <strong class="ml-model-name">{{ service_status.model }}</strong>
-      <p>{{ 'Экспериментальная модель' if experimental else 'Обученная модель' if service_status.trained_model_active else 'Проверка по цвету' }}</p>
       {% else %}
-      <p>Статус модели появится после восстановления связи с сервисом.</p>
+      <span class="status off">Сервис недоступен</span>
       {% endif %}
-    </section>
-
-    <section class="panel ml-train" aria-labelledby="ml-training-title">
-      <h2 id="ml-training-title">Обучение</h2>
-      {% if trainable_versions %}
-      <form method="post" action="/web/ml/train" class="ml-training-form">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <label>Версия датасета
-          <select name="dataset_version">
-            {% for item in trainable_versions %}
-            <option value="{{ item.version.version }}">v{{ item.version.version }} · {{ item.version.sample_count }} фото</option>
-            {% endfor %}
-          </select>
-        </label>
-        {% if runs and runs[0].status in ['QUEUED', 'RUNNING'] %}
-        <button disabled>Обучение уже запущено</button>
-        {% else %}
-        <button>Запустить обучение</button>
-        {% endif %}
-      </form>
-      {% elif latest_version %}
-      {% set checks = latest_version_readiness.checks %}
-      <p>Добавьте фото, разметку и источники в следующую версию датасета.</p>
-      <dl class="ml-readiness">
-        <div><dt>Фото</dt><dd>{{ checks.samples.actual }} / {{ checks.samples.minimum }}</dd></div>
-        <div><dt>Размеченные загрязнения</dt><dd>{{ checks.contamination_boxes.actual }} / {{ checks.contamination_boxes.minimum }}</dd></div>
-        <div><dt>Источники</dt><dd>{{ checks.sources.actual }} / {{ checks.sources.minimum }}</dd></div>
+    </div>
+    {% if model_test %}
+    <div class="ml-evaluation">
+      <p id="ml-test-label">{{ 'Тестовая выборка TU Wien' if experimental else 'Тестовая выборка' }}</p>
+      <dl class="ml-test-metrics" aria-labelledby="ml-test-label">
+        <div><dt>Загрязнение найдено</dt><dd>{{ model_test.detected }} <span>из {{ model_test.contaminated }}</span></dd></div>
+        <div><dt>Ложные тревоги</dt><dd>{{ model_test.false_alarms }} <span>из {{ model_test.clean }}</span></dd></div>
       </dl>
-      {% else %}
-      <p>Создайте версию датасета, чтобы запустить обучение.</p>
-      {% endif %}
-    </section>
-  </div>
+    </div>
+    {% endif %}
+  </section>
 
   <section class="panel ml-data" aria-labelledby="ml-data-title">
     <div class="ml-card-title">
       <h2 id="ml-data-title">Датасеты</h2>
       <a class="button-link" href="/web/ml/dataset-create">Создать версию</a>
     </div>
-    <dl class="ml-data-counts">
-      <div><dt>Доступно фото</dt><dd>{{ reviewed }}</dd></div>
-      <div><dt>Чистый компост</dt><dd>{{ approved }}</dd></div>
-      <div><dt>С загрязнением</dt><dd>{{ contaminated }}</dd></div>
-      <div><dt>С разметкой</dt><dd>{{ annotated }}</dd></div>
-    </dl>
     {% if versions %}
-    <ul class="ml-records">
-      {% for version in versions %}
+    <ul class="ml-records ml-versions">
+      {% for item in versions %}
+      {% set version = item.version %}
       <li>
         <div><strong>v{{ version.version }}</strong><small>{{ version.created_at.strftime('%d.%m.%Y %H:%M') }}</small></div>
-        <span>{{ version.sample_count }} фото</span>
-        <span>{{ version.annotated_count }} с разметкой</span>
+        <div>{{ version.sample_count }} фото <small>{{ version.annotated_count }} с разметкой</small></div>
         <a href="/web/ml/datasets/{{ version.version }}.json" aria-label="Скачать JSON версии {{ version.version }}">Скачать JSON</a>
+        {% if item.readiness.trainable %}
+        <form method="post" action="/web/ml/train">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="dataset_version" value="{{ version.version }}">
+          <button class="secondary" {% if training_in_progress %}disabled{% endif %}>{{ 'Обучение занято' if training_in_progress else 'Запустить обучение' }}</button>
+        </form>
+        {% elif item.readiness.privacy_safe %}
+        <details class="ml-version-requirements">
+          <summary>Недостаточно данных</summary>
+          {% for key, label in [('samples', 'Фото'), ('contamination_boxes', 'Размеченные загрязнения'), ('sources', 'Источники')] %}
+          {% set check = item.readiness.checks[key] %}
+          {% if check.actual < check.minimum %}
+          <small>{{ label }} {{ check.actual }}/{{ check.minimum }}</small>
+          {% endif %}
+          {% endfor %}
+        </details>
+        {% else %}
+        <small>Устаревшая версия</small>
+        {% endif %}
       </li>
       {% endfor %}
     </ul>
     {% else %}
-    <p class="ml-empty">Сохранённые версии датасета появятся здесь.</p>
+    <p class="ml-empty">Нет версий</p>
     {% endif %}
   </section>
 
+  {% if runs %}
   <section class="panel ml-history" aria-labelledby="ml-history-title">
     <h2 id="ml-history-title">История обучения</h2>
-    {% if runs %}
     <ul class="ml-records">
       {% for run in runs %}
       <li>
@@ -101,10 +86,7 @@
         {% if online and service_status.model == 'trained-' ~ run.id %}
         <small>Активен на сервере</small>
         {% elif run.id in publishable_run_ids %}
-        <form method="post" action="/web/ml/runs/{{ run.id }}/deploy">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <button>{{ 'Опубликовать в хранилище' if experimental else 'Опубликовать снова' if run.deployed_at else 'Опубликовать' }}</button>
-        </form>
+        <button type="button" class="secondary" data-model-choice="/web/ml/runs/{{ run.id }}/deploy">{{ 'Опубликовать' if experimental else 'Выбрать модель' }}</button>
         {% elif run.deployed_at %}
         <small>Опубликован {{ run.deployed_at.strftime('%d.%m.%Y %H:%M') }}</small>
         {% elif run.error %}
@@ -113,9 +95,66 @@
       </li>
       {% endfor %}
     </ul>
-    {% else %}
-    <p class="ml-empty">Запусков обучения пока нет.</p>
-    {% endif %}
   </section>
+  {% endif %}
 </div>
+{% if publishable_run_ids %}
+<dialog class="panel ml-password-dialog" id="ml-password-dialog" aria-labelledby="ml-password-title">
+  <form method="post" id="ml-password-form">
+    <h2 id="ml-password-title">Подтвердить выбор модели</h2>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Текущий пароль<input type="password" name="password" autocomplete="current-password" required></label>
+    <p class="alert" role="alert" hidden></p>
+    <div class="ml-confirm-actions">
+      <button type="button" class="secondary">Отмена</button>
+      <button type="submit">Подтвердить</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if publishable_run_ids %}
+<script>
+(() => {
+  const dialog = document.getElementById('ml-password-dialog');
+  const form = document.getElementById('ml-password-form');
+  const password = form.elements.password;
+  const feedback = form.querySelector('[role="alert"]');
+  const submit = form.querySelector('button[type="submit"]');
+  document.querySelectorAll('[data-model-choice]').forEach(button => {
+    button.onclick = () => {
+      form.action = button.dataset.modelChoice;
+      feedback.hidden = true;
+      dialog.showModal();
+      password.focus();
+    };
+  });
+  form.querySelector('button[type="button"]').onclick = () => dialog.close();
+  dialog.onclose = () => form.reset();
+  form.onsubmit = async event => {
+    event.preventDefault();
+    submit.disabled = true;
+    feedback.hidden = true;
+    try {
+      const data = new FormData(form);
+      password.value = '';
+      const response = await fetch(form.action, {method: 'POST', body: data});
+      if (response.redirected && response.ok) {
+        location.assign(response.url);
+        return;
+      }
+      const result = await response.json();
+      feedback.textContent = typeof result.detail === 'string' ? result.detail : 'Не удалось выбрать модель';
+    } catch {
+      feedback.textContent = 'Не удалось выбрать модель';
+    } finally {
+      submit.disabled = false;
+    }
+    feedback.hidden = false;
+    password.focus();
+  };
+})();
+</script>
+{% endif %}
 {% endblock %}

@@ -37,11 +37,13 @@ class AnalyzeRequest(BaseModel):
 def health():
     registry.refresh()
     active = registry.active
+    candidate = active.candidate_report if active is not None else None
     return {
         "status": "ok",
         "model": active.name if active is not None else registry.model_name,
         "trained_model_active": active is not None,
-        "experimental": active is not None and active.candidate_report is not None,
+        "experimental": candidate is not None,
+        "test_counts": candidate.test if candidate is not None else None,
     }
 
 

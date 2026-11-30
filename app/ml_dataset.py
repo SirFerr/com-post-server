@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .models import AccessSession, DatasetVersion, MLDatasetPhotoArchive, MLDatasetSample, MLDatasetSampleArchive, Review, ReviewStatus
+from .models import AccessSession, DatasetVersion, MLDatasetPhotoArchive, MLDatasetSample, MLDatasetSampleArchive, MLReviewAnnotation, Review, ReviewStatus
 
 
 DATASET_SCHEMA_VERSION = 5
@@ -56,24 +56,25 @@ def build_dataset_manifest(db: Session, sample_ids: list[str] | None = None) -> 
         if f"manual:{sample.id}" not in archived_ids and (requested_ids is None or f"manual:{sample.id}" in requested_ids)
     ]
     review_rows = list(db.execute(
-        select(Review, AccessSession)
+        select(Review, AccessSession, MLReviewAnnotation.annotations)
         .join(AccessSession, Review.session_id == AccessSession.id)
+        .outerjoin(MLReviewAnnotation, Review.id == MLReviewAnnotation.review_id)
         .where(Review.status != ReviewStatus.PENDING)
         .order_by(Review.created_at, Review.id)
     ).all())
     review_rows = [
-        (review, session) for review, session in review_rows
+        (review, session, corrected) for review, session, corrected in review_rows
         if f"review:{review.id}" not in archived_ids and (requested_ids is None or f"review:{review.id}" in requested_ids)
     ]
     if requested_ids is not None:
-        selected_ids = {f"manual:{sample.id}" for sample in manual_rows} | {f"review:{review.id}" for review, _ in review_rows}
+        selected_ids = {f"manual:{sample.id}" for sample in manual_rows} | {f"review:{review.id}" for review, _, _ in review_rows}
         unavailable = requested_ids - selected_ids
         if unavailable:
             raise ValueError("Some selected photos are missing, pending moderation, or archived")
         if not manual_rows and not review_rows:
             raise ValueError("Select at least one ML photo")
     manual_groups = [f"manual:{sample.source_group}" for sample in manual_rows]
-    review_groups = [f"composter:{session.composter_id}" for _, session in review_rows]
+    review_groups = [f"composter:{session.composter_id}" for _, session, _ in review_rows]
     all_groups = manual_groups + review_groups
     assignments = split_by_composter(all_groups) if all_groups else {}
     samples = []
@@ -94,7 +95,7 @@ def build_dataset_manifest(db: Session, sample_ids: list[str] | None = None) -> 
             "captured_at": _iso(sample.created_at),
             "reviewed_at": _iso(sample.created_at),
         })
-    for review, session in review_rows:
+    for review, session, corrected in review_rows:
         group = f"composter:{session.composter_id}"
         contaminated = review.status == ReviewStatus.REJECTED
         samples.append({
@@ -103,7 +104,7 @@ def build_dataset_manifest(db: Session, sample_ids: list[str] | None = None) -> 
             "label": "contamination" if contaminated else "clean",
             "moderation_status": review.status.value,
             "violation": review.violation_reason if contaminated else None,
-            "boxes": json.loads(review.annotations or "[]"),
+            "boxes": json.loads((corrected if contaminated and corrected is not None else review.annotations) or "[]"),
             "split": assignments[group],
             "source": "moderation",
             "source_group": group,

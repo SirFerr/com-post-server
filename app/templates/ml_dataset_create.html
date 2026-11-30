@@ -1,67 +1,96 @@
 {% extends "ml_base.html" %}
 {% block title %}Создание датасета{% endblock %}
 {% block content %}
+<div class="ml-workspace ml-dataset-editor">
 <header class="page-header">
-  <div>
-    <h1>Создание датасета</h1>
-    <p class="muted">Выберите фотографии, которые войдут в новую неизменяемую версию.</p>
-  </div>
-  <a class="button-link secondary-link" href="/web/ml">Назад к ML</a>
+  <h1>Создание датасета</h1>
+  <a class="button-link secondary-link" href="/web/ml">К датасетам</a>
 </header>
 
+{% if ml_samples %}
 <section class="panel ml-sample-selector" id="ml-sample-selection">
-  <div class="section-heading">
-    <div><h2>Фотографии</h2><p class="muted">В списке есть ручные загрузки и фотографии с завершённой модерацией.</p></div>
-    <span class="status ok ml-selected-status"><span id="ml-selected-count">0</span><span>выбрано</span></span>
+  <div class="ml-card-title">
+    <h2>Фотографии</h2>
+    <span class="muted" id="ml-selected-count" role="status">Выбрано: {{ unused_samples }}</span>
   </div>
-  <div class="ml-sample-filters" role="group" aria-label="Фильтры фотографий">
-    <button type="button" class="secondary" data-ml-filter="all">Все — {{ ml_samples|length - archived_samples }}</button>
-    <button type="button" class="secondary active" data-ml-filter="unused" data-ml-filter-group="state" aria-pressed="true">Неиспользованные — {{ unused_samples }}</button>
-    <button type="button" class="secondary" data-ml-filter="used" data-ml-filter-group="state" aria-pressed="false">Использованные — {{ used_samples }}</button>
-    <button type="button" class="secondary" data-ml-filter="archived" data-ml-filter-group="state" aria-pressed="false">Убранные — {{ archived_samples }}</button>
-    <button type="button" class="secondary" data-ml-filter="moderated" data-ml-filter-group="source" aria-pressed="false">После модерации — {{ moderated_samples }}</button>
-    <button type="button" class="secondary" data-ml-filter="annotated" data-ml-filter-group="annotation" aria-pressed="false">С разметкой — {{ annotated_samples }}</button>
-    <button type="button" class="secondary" data-ml-filter="unannotated" data-ml-filter-group="annotation" aria-pressed="false">Без разметки — {{ unannotated_samples }}</button>
+  <div class="ml-photo-filters">
+    <label>Статус
+      <select id="ml-filter-state">
+        <option value="all">Все активные</option>
+        <option value="unused" {% if unused_samples %}selected{% endif %}>Без версии</option>
+        <option value="used">В датасете</option>
+        <option value="untrained">Не обучались</option>
+        <option value="archived">Архив</option>
+      </select>
+    </label>
+    <label>Источник
+      <select id="ml-filter-source">
+        <option value="all">Все источники</option>
+        <option value="manual">Ручная загрузка</option>
+        <option value="moderated">После модерации</option>
+      </select>
+    </label>
+    <label>Разметка
+      <select id="ml-filter-annotation">
+        <option value="all">Любая</option>
+        <option value="true">С разметкой</option>
+        <option value="false">Без разметки</option>
+      </select>
+    </label>
   </div>
   <div class="ml-sample-list" id="ml-sample-list">
     {% for row in ml_samples %}
     {% set state = 'archived' if row.archived else 'used' if row.used_versions else 'unused' %}
-    <div class="ml-sample-row" data-ml-state="{{ state }}" data-ml-source="{{ row.source_type }}" data-ml-annotated="{{ 'true' if row.annotations else 'false' }}" {% if state != 'unused' %}hidden{% endif %}>
+    <div class="ml-sample-row" data-ml-state="{{ state }}" data-ml-source="{{ row.source_type }}" data-ml-annotated="{{ 'true' if row.annotations else 'false' }}" data-ml-trained="{{ 'true' if row.trained else 'false' }}">
       <input type="checkbox" class="ml-sample-check" value="{{ row.id }}" aria-label="Выбрать фото" {% if state == 'unused' %}checked{% endif %}>
-      <button type="button" class="ml-sample-photo" data-ml-photo="{{ row.photo_url }}" data-ml-photo-boxes='{{ row.annotations|tojson }}' data-ml-photo-title="{{ 'Загрязнение' if row.label == 'CONTAMINATION' else 'Чистый компост' }} — {{ row.source }}" aria-label="Открыть фото подробнее"><img src="{{ row.photo_url }}" alt="Фото для датасета" loading="lazy"></button>
+      <button type="button" class="ml-sample-photo" data-ml-photo="{{ row.photo_url }}" data-ml-photo-boxes='{{ row.annotations|tojson }}' data-ml-photo-title="{{ 'Загрязнение' if row.label == 'CONTAMINATION' else 'Чистый компост' }} — {{ row.source }}" {% if row.editable_review_id %}data-ml-edit-url="{{ url_for('edit_review_annotations', review_id=row.editable_review_id).path }}"{% endif %} aria-label="Открыть фото подробнее"><img src="{{ row.photo_url }}" alt="Фото для датасета" loading="lazy"></button>
       <span class="ml-sample-main">
         <strong>{{ 'Загрязнение' if row.label == 'CONTAMINATION' else 'Чистый компост' }}</strong>
-        <small>{{ row.source }} — {{ row.created_at }}</small>
-        <small class="ml-annotation-state {{ 'has-boxes' if row.annotations else '' }}">{{ 'Есть разметка — ' ~ (row.annotations|length) if row.annotations else 'Без разметки' }}</small>
+        <small>{{ row.source }}{% if row.created_at %} · {{ row.created_at.strftime('%d.%m.%Y') }}{% endif %}</small>
+        <small class="ml-annotation-state has-boxes" {% if not row.annotations %}hidden{% endif %}>Рамок: {{ row.annotations|length }}</small>
       </span>
       {% if row.archived %}<span class="status off">Убрано</span>
       {% elif row.used_versions %}<span class="status warn">v{{ row.used_versions|max }}</span>
       {% else %}<span class="status ok">Новое</span>{% endif %}
     </div>
-    {% else %}
-    <p class="muted">Подходящих фотографий пока нет.</p>
     {% endfor %}
   </div>
+  <p class="muted ml-filter-empty" id="ml-filter-empty" hidden>Нет фото по фильтрам</p>
   <div class="ml-sample-actions">
     <div><button type="button" class="secondary" data-ml-select="visible">Выбрать показанные</button><button type="button" class="secondary" data-ml-select="none">Снять выбор</button></div>
-    <div><button type="button" class="secondary danger" id="ml-archive-selected">Убрать</button><button type="button" class="secondary" id="ml-restore-selected" hidden>Восстановить</button><button type="button" id="ml-create-dataset">Создать датасет</button></div>
+    <div><button type="button" class="secondary" id="ml-archive-selected">В архив</button><button type="button" class="secondary" id="ml-restore-selected" hidden>Восстановить</button><button type="button" id="ml-create-dataset">Создать версию</button></div>
   </div>
   <form method="post" action="/web/ml/datasets" id="ml-dataset-selection-form"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"></form>
   <form method="post" action="/web/ml/samples/archive" id="ml-sample-archive-form"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="archive"></form>
 </section>
 
-<dialog id="ml-photo-viewer" class="photo-dialog storage-photo-dialog">
+<dialog id="ml-photo-viewer" class="photo-dialog storage-photo-dialog ml-photo-dialog" aria-labelledby="ml-photo-title">
+  <div class="ml-photo-dialog-header">
+    <strong id="ml-photo-title">Фото</strong>
+    <button type="button" class="secondary" data-ml-edit hidden>Изменить разметку</button>
+    <button type="button" class="secondary" data-ml-close aria-label="Закрыть фото">×</button>
+  </div>
   <div class="annotation-stage history-stage">
     <img src="" alt="Просмотр фотографии">
     <canvas></canvas>
   </div>
-  <button type="button" class="dialog-close" aria-label="Закрыть">×</button>
+  <form class="ml-box-editor" id="ml-box-editor" method="post" hidden>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Рамка<select id="ml-box-index"></select></label>
+    <button type="button" class="secondary" data-ml-remove-box>Удалить рамку</button>
+    <button type="button" class="secondary" data-ml-cancel-edit>Отмена</button>
+    <button type="submit">Сохранить</button>
+    <p class="muted" role="status">Обведите загрязнение на фото.</p>
+  </form>
 </dialog>
+{% else %}
+<p class="muted ml-no-photos">Нет фотографий</p>
+{% endif %}
 
-<details class="panel compact-details ml-manual-details">
+<details class="panel compact-details ml-manual-details" {% if not ml_samples %}open{% endif %}>
   <summary>
-    <span><span class="eyebrow">РУЧНОЙ ПРИМЕР</span><strong>Добавить фото вручную</strong></span>
-    <span class="details-toggle">Раскрыть</span>
+    <strong>Добавить фото</strong>
+    <span class="ml-disclosure-icon" aria-hidden="true"></span>
   </summary>
   <div class="details-body ml-upload-panel">
     <form method="post" action="/web/ml/samples" enctype="multipart/form-data" id="ml-sample-form">
@@ -69,34 +98,53 @@
       <input type="hidden" name="annotations" value="[]" id="ml-annotations">
       <div class="ml-upload-fields">
         <label>Класс<select name="label" id="ml-label"><option value="CLEAN">Чистый компост</option><option value="CONTAMINATION">Загрязнение</option></select></label>
-        <label>Источник<input name="source_group" value="manual" maxlength="120"></label>
+        <label>Источник<input name="source_group" placeholder="Ручная загрузка" maxlength="120"></label>
         <label>Фото<input type="file" name="file" id="ml-photo" accept="image/jpeg,image/png,image/webp" required></label>
       </div>
       <div class="ml-annotator" id="ml-annotator" hidden><img alt="Разметка ML-примера"><canvas></canvas></div>
       <div class="ml-annotation-actions" id="ml-annotation-actions" hidden><button type="button" class="secondary" data-ml-action="undo">Удалить последнюю рамку</button><button type="button" class="secondary" data-ml-action="clear">Очистить разметку</button></div>
-      <p class="muted" id="ml-upload-status">Для загрязнения выделите каждый посторонний объект прямоугольником.</p>
-      <button>Добавить пример</button>
+      <p class="muted" id="ml-upload-status" aria-live="polite" hidden></p>
+      <button>Загрузить фото</button>
     </form>
   </div>
 </details>
+</div>
 {% endblock %}
 
 {% block scripts %}
 <script>
 (() => {
   const selector = document.getElementById('ml-sample-selection');
+  if (!selector) return;
   const rows = [...selector.querySelectorAll('.ml-sample-row')];
-  const filters = [...selector.querySelectorAll('[data-ml-filter]')];
+  const state = document.getElementById('ml-filter-state');
+  const source = document.getElementById('ml-filter-source');
+  const annotation = document.getElementById('ml-filter-annotation');
   const count = document.getElementById('ml-selected-count');
+  const list = document.getElementById('ml-sample-list');
+  const empty = document.getElementById('ml-filter-empty');
+  const selectVisible = selector.querySelector('[data-ml-select="visible"]');
+  const clear = selector.querySelector('[data-ml-select="none"]');
   const archive = document.getElementById('ml-archive-selected');
   const restore = document.getElementById('ml-restore-selected');
+  const create = document.getElementById('ml-create-dataset');
   const datasetForm = document.getElementById('ml-dataset-selection-form');
   const archiveForm = document.getElementById('ml-sample-archive-form');
   const photoDialog = document.getElementById('ml-photo-viewer');
   const photoDialogImage = photoDialog.querySelector('img');
   const photoDialogStage = photoDialog.querySelector('.annotation-stage');
   const photoDialogCanvas = photoDialog.querySelector('canvas');
+  const photoTitle = document.getElementById('ml-photo-title');
+  const edit = photoDialog.querySelector('[data-ml-edit]');
+  const editor = document.getElementById('ml-box-editor');
+  const boxIndex = document.getElementById('ml-box-index');
+  const removeBox = editor.querySelector('[data-ml-remove-box]');
+  const saveBoxes = editor.querySelector('button[type="submit"]');
+  const editStatus = editor.querySelector('[role="status"]');
   let viewerBoxes = [];
+  let photoButton = null;
+  let dragStart = null;
+  let draftBox = null;
   const checked = (visibleOnly = false) => rows.filter(row => (!visibleOnly || !row.hidden) && row.querySelector('.ml-sample-check').checked);
   const addIds = (form, selected) => {
     form.querySelectorAll('[data-generated-id]').forEach(input => input.remove());
@@ -106,90 +154,203 @@
       form.appendChild(input);
     });
   };
-  const update = () => { count.textContent = checked().filter(row => row.dataset.mlState !== 'archived').length; };
-  const activeFilters = () => filters.filter(button => button.dataset.mlFilterGroup && button.classList.contains('active'));
+  const selectedForDataset = () => checked().filter(row => row.dataset.mlState !== 'archived');
+  const update = () => {
+    const archived = state.value === 'archived';
+    const selectedVisible = checked(true).length;
+    const selection = archived ? selectedVisible : selectedForDataset().length;
+    count.textContent = `Выбрано: ${selection}`;
+    selectVisible.disabled = rows.filter(row => !row.hidden).length === selectedVisible;
+    clear.disabled = selection === 0;
+    archive.disabled = restore.disabled = selectedVisible === 0;
+    create.disabled = selection === 0;
+  };
   const applyFilters = () => {
-    const active = activeFilters();
-    const allButton = filters.find(button => button.dataset.mlFilter === 'all');
-    allButton.classList.toggle('active', !active.length);
-    allButton.setAttribute('aria-pressed', String(!active.length));
-    const grouped = active.reduce((result, button) => {
-      (result[button.dataset.mlFilterGroup] ||= []).push(button);
-      return result;
-    }, {});
     rows.forEach(row => {
-      const matchesState = grouped.state ? grouped.state.some(button => row.dataset.mlState === button.dataset.mlFilter) : row.dataset.mlState !== 'archived';
-      const matchesSource = !grouped.source || grouped.source.some(button => row.dataset.mlSource === button.dataset.mlFilter);
-      const matchesAnnotation = !grouped.annotation || grouped.annotation.some(button => row.dataset.mlAnnotated === String(button.dataset.mlFilter === 'annotated'));
+      const matchesState = state.value === 'untrained'
+        ? row.dataset.mlState !== 'archived' && row.dataset.mlTrained === 'false'
+        : state.value === 'all' ? row.dataset.mlState !== 'archived' : row.dataset.mlState === state.value;
+      const matchesSource = source.value === 'all' || row.dataset.mlSource === source.value;
+      const matchesAnnotation = annotation.value === 'all' || row.dataset.mlAnnotated === annotation.value;
       row.hidden = !(matchesState && matchesSource && matchesAnnotation);
     });
-    const includesArchived = grouped.state?.some(button => button.dataset.mlFilter === 'archived');
-    const includesNonArchived = !grouped.state || grouped.state.some(button => button.dataset.mlFilter !== 'archived');
-    archive.hidden = !includesNonArchived; restore.hidden = !includesArchived; update();
+    const archived = state.value === 'archived';
+    list.hidden = rows.every(row => row.hidden);
+    empty.hidden = !list.hidden;
+    archive.hidden = create.hidden = archived;
+    restore.hidden = !archived;
+    update();
   };
-  filters.forEach(button => button.onclick = () => {
-    if (button.dataset.mlFilter === 'all') {
-      filters.forEach(item => { item.classList.remove('active'); item.setAttribute('aria-pressed', 'false'); });
-    } else {
-      button.classList.toggle('active');
-      button.setAttribute('aria-pressed', String(button.classList.contains('active')));
-    }
-    applyFilters();
-  });
-  selector.querySelector('[data-ml-select="visible"]').onclick = () => { rows.filter(row => !row.hidden).forEach(row => row.querySelector('.ml-sample-check').checked = true); update(); };
-  selector.querySelector('[data-ml-select="none"]').onclick = () => { rows.forEach(row => row.querySelector('.ml-sample-check').checked = false); update(); };
+  [state, source, annotation].forEach(filter => filter.onchange = applyFilters);
+  selectVisible.onclick = () => { rows.filter(row => !row.hidden).forEach(row => row.querySelector('.ml-sample-check').checked = true); update(); };
+  clear.onclick = () => {
+    const archived = state.value === 'archived';
+    rows.filter(row => (row.dataset.mlState === 'archived') === archived)
+      .forEach(row => row.querySelector('.ml-sample-check').checked = false);
+    update();
+  };
   rows.forEach(row => {
     const checkbox = row.querySelector('.ml-sample-check');
     checkbox.onchange = update;
     row.onclick = event => { if (event.target.closest('button,input,a')) return; checkbox.checked = !checkbox.checked; update(); };
   });
-  const drawViewerBoxes = () => {
+  const imageLayout = () => {
     const stageRect = photoDialogStage.getBoundingClientRect();
-    if (!stageRect.width || !stageRect.height || !photoDialogImage.naturalWidth) return;
+    if (!stageRect.width || !stageRect.height || !photoDialogImage.naturalWidth) return null;
+    const imageRatio = photoDialogImage.naturalWidth / photoDialogImage.naturalHeight;
+    const stageRatio = stageRect.width / stageRect.height;
+    const width = imageRatio > stageRatio ? stageRect.width : stageRect.height * imageRatio;
+    const height = imageRatio > stageRatio ? stageRect.width / imageRatio : stageRect.height;
+    return {stageRect, width, height, left: (stageRect.width - width) / 2, top: (stageRect.height - height) / 2};
+  };
+  const drawViewerBoxes = () => {
+    const layout = imageLayout();
+    if (!layout) return;
+    const {stageRect, width, height, left, top} = layout;
     const dpr = window.devicePixelRatio || 1;
     photoDialogCanvas.width = Math.round(stageRect.width * dpr);
     photoDialogCanvas.height = Math.round(stageRect.height * dpr);
     const context = photoDialogCanvas.getContext('2d');
     context.setTransform(dpr, 0, 0, dpr, 0, 0);
     context.clearRect(0, 0, stageRect.width, stageRect.height);
-    const imageRatio = photoDialogImage.naturalWidth / photoDialogImage.naturalHeight;
-    const stageRatio = stageRect.width / stageRect.height;
-    const width = imageRatio > stageRatio ? stageRect.width : stageRect.height * imageRatio;
-    const height = imageRatio > stageRatio ? stageRect.width / imageRatio : stageRect.height;
-    const left = (stageRect.width - width) / 2;
-    const top = (stageRect.height - height) / 2;
-    context.strokeStyle = '#caff32'; context.fillStyle = 'rgba(202,255,50,.12)'; context.lineWidth = 3;
-    viewerBoxes.forEach(box => {
+    context.lineWidth = 3;
+    const visibleBoxes = draftBox ? [...viewerBoxes, draftBox] : viewerBoxes;
+    visibleBoxes.forEach((box, index) => {
+      const selected = !editor.hidden && index === boxIndex.selectedIndex;
+      context.strokeStyle = selected ? '#ffffff' : '#caff32';
+      context.fillStyle = selected ? 'rgba(255,255,255,.15)' : 'rgba(202,255,50,.12)';
       const x = left + box.x * width, y = top + box.y * height, boxWidth = box.width * width, boxHeight = box.height * height;
       context.fillRect(x, y, boxWidth, boxHeight); context.strokeRect(x, y, boxWidth, boxHeight);
     });
     photoDialogCanvas.dataset.renderedBoxes = String(viewerBoxes.length);
   };
+  const refreshBoxPicker = index => {
+    boxIndex.replaceChildren(...viewerBoxes.map((_, position) => new Option(`Рамка ${position + 1}`)));
+    boxIndex.selectedIndex = Math.min(index, viewerBoxes.length - 1);
+    boxIndex.disabled = removeBox.disabled = saveBoxes.disabled = viewerBoxes.length === 0;
+    drawViewerBoxes();
+  };
+  const toggleEditor = active => {
+    editor.hidden = !active;
+    edit.hidden = active || !photoButton?.dataset.mlEditUrl;
+    dragStart = draftBox = null;
+    photoDialog.classList.toggle('ml-photo-editing', active);
+    if (active) refreshBoxPicker(0);
+    requestAnimationFrame(drawViewerBoxes);
+  };
   selector.querySelectorAll('[data-ml-photo]').forEach(button => button.onclick = () => {
+    photoButton = button;
     viewerBoxes = JSON.parse(button.dataset.mlPhotoBoxes || '[]');
     photoDialogImage.src = button.dataset.mlPhoto;
     photoDialogImage.alt = button.dataset.mlPhotoTitle;
+    photoTitle.textContent = button.dataset.mlPhotoTitle;
+    toggleEditor(false);
     photoDialog.showModal();
     requestAnimationFrame(drawViewerBoxes);
   });
   photoDialogImage.addEventListener('load', drawViewerBoxes);
   new ResizeObserver(drawViewerBoxes).observe(photoDialogStage);
-  photoDialog.querySelector('.dialog-close').onclick = () => photoDialog.close();
+  photoDialog.querySelector('[data-ml-close]').onclick = () => photoDialog.close();
   photoDialog.onclick = event => { if (event.target === photoDialog) photoDialog.close(); };
-  document.getElementById('ml-create-dataset').onclick = () => {
-    const selected = checked().filter(row => row.dataset.mlState !== 'archived');
-    if (!selected.length) { alert('Выберите хотя бы одно фото.'); return; }
+  edit.onclick = () => {
+    editStatus.textContent = 'Обведите загрязнение на фото.';
+    toggleEditor(true);
+  };
+  const normalizedPoint = (event, clamp = false) => {
+    const layout = imageLayout();
+    if (!layout) return null;
+    const {stageRect, width, height, left, top} = layout;
+    const x = (event.clientX - stageRect.left - left) / width;
+    const y = (event.clientY - stageRect.top - top) / height;
+    if (!clamp && (x < 0 || y < 0 || x > 1 || y > 1)) return null;
+    return {x: Math.max(0, Math.min(1, x)), y: Math.max(0, Math.min(1, y))};
+  };
+  const draftAt = end => ({
+    x: Math.min(dragStart.x, end.x), y: Math.min(dragStart.y, end.y),
+    width: Math.abs(dragStart.x - end.x), height: Math.abs(dragStart.y - end.y), label: 'contamination',
+  });
+  photoDialogCanvas.onpointerdown = event => {
+    if (event.button !== 0 || editor.hidden) return;
+    dragStart = normalizedPoint(event);
+    if (dragStart) photoDialogCanvas.setPointerCapture(event.pointerId);
+  };
+  photoDialogCanvas.onpointermove = event => {
+    const end = dragStart && normalizedPoint(event, true);
+    if (end) {
+      draftBox = draftAt(end);
+      drawViewerBoxes();
+    }
+  };
+  photoDialogCanvas.onpointerup = event => {
+    const end = dragStart && normalizedPoint(event, true);
+    if (!end) return;
+    const box = draftAt(end);
+    dragStart = draftBox = null;
+    if (box.width > .005 && box.height > .005) {
+      viewerBoxes.push(box);
+      refreshBoxPicker(viewerBoxes.length - 1);
+    } else {
+      const hit = viewerBoxes.findLastIndex(item =>
+        end.x >= item.x && end.y >= item.y && end.x <= item.x + item.width && end.y <= item.y + item.height);
+      if (hit !== -1) boxIndex.selectedIndex = hit;
+      drawViewerBoxes();
+    }
+  };
+  photoDialogCanvas.onpointercancel = () => { dragStart = draftBox = null; drawViewerBoxes(); };
+  boxIndex.onchange = drawViewerBoxes;
+  removeBox.onclick = () => {
+    const index = boxIndex.selectedIndex;
+    if (index < 0) return;
+    viewerBoxes.splice(index, 1);
+    refreshBoxPicker(index);
+  };
+  editor.querySelector('[data-ml-cancel-edit]').onclick = () => {
+    viewerBoxes = JSON.parse(photoButton.dataset.mlPhotoBoxes);
+    toggleEditor(false);
+  };
+  editor.onsubmit = async event => {
+    event.preventDefault();
+    const target = photoButton;
+    const data = new FormData(editor);
+    data.set('annotations', JSON.stringify(viewerBoxes));
+    saveBoxes.disabled = true;
+    try {
+      const response = await fetch(target.dataset.mlEditUrl, {method: 'POST', body: data});
+      const result = await response.json();
+      if (!response.ok) {
+        editStatus.textContent = typeof result.detail === 'string' ? result.detail : 'Не удалось сохранить разметку';
+        return;
+      }
+      target.dataset.mlPhotoBoxes = JSON.stringify(result.boxes);
+      const row = target.closest('.ml-sample-row');
+      row.dataset.mlAnnotated = 'true';
+      const label = row.querySelector('.ml-annotation-state');
+      label.hidden = false;
+      label.textContent = `Рамок: ${result.boxes.length}`;
+      if (photoButton === target) {
+        viewerBoxes = result.boxes;
+        toggleEditor(false);
+      }
+      applyFilters();
+    } catch {
+      editStatus.textContent = 'Не удалось сохранить разметку';
+    } finally {
+      saveBoxes.disabled = false;
+    }
+  };
+  create.onclick = () => {
+    const selected = selectedForDataset();
+    if (!selected.length) return;
     addIds(datasetForm, selected); datasetForm.submit();
   };
   archive.onclick = () => {
     const selected = checked(true);
-    if (!selected.length) { alert('Выберите фотографии, которые нужно убрать.'); return; }
-    if (!confirm(`Убрать выбранные фото (${selected.length}) из будущих датасетов? Их можно будет восстановить.`)) return;
+    if (!selected.length || !confirm(`Перенести фото в архив (${selected.length})?`)) return;
     archiveForm.querySelector('[name="action"]').value = 'archive'; addIds(archiveForm, selected); archiveForm.submit();
   };
   restore.onclick = () => {
     const selected = checked(true);
-    if (!selected.length) { alert('Выберите фотографии для восстановления.'); return; }
+    if (!selected.length) return;
     archiveForm.querySelector('[name="action"]').value = 'restore'; addIds(archiveForm, selected); archiveForm.submit();
   };
   applyFilters();
@@ -213,9 +374,15 @@
   };
   const resize = () => { canvas.width = image.clientWidth; canvas.height = image.clientHeight; render(); };
   const point = event => { const rect = canvas.getBoundingClientRect(); return {x:(event.clientX-rect.left)/rect.width,y:(event.clientY-rect.top)/rect.height}; };
-  input.onchange = () => { if (objectUrl) URL.revokeObjectURL(objectUrl); boxes = []; sync(); const file = input.files[0]; host.hidden = !file; actions.hidden = !file || label.value !== 'CONTAMINATION'; if (file) { objectUrl = URL.createObjectURL(file); image.src = objectUrl; } };
+  const updateAnnotation = () => {
+    const needsBoxes = input.files.length > 0 && label.value === 'CONTAMINATION';
+    actions.hidden = !needsBoxes;
+    status.hidden = !needsBoxes;
+    status.textContent = needsBoxes ? 'Обведите загрязнения на фото.' : '';
+  };
+  input.onchange = () => { if (objectUrl) URL.revokeObjectURL(objectUrl); boxes = []; sync(); const file = input.files[0]; host.hidden = !file; updateAnnotation(); if (file) { objectUrl = URL.createObjectURL(file); image.src = objectUrl; } };
   image.onload = resize; window.addEventListener('resize', resize);
-  label.onchange = () => { if (label.value === 'CLEAN') boxes = []; actions.hidden = !input.files[0] || label.value !== 'CONTAMINATION'; status.textContent = label.value === 'CONTAMINATION' ? 'Для загрязнения выделите каждый посторонний объект прямоугольником.' : 'Чистый пример сохраняется без рамок.'; render(); };
+  label.onchange = () => { if (label.value === 'CLEAN') boxes = []; updateAnnotation(); render(); };
   canvas.onpointerdown = event => { if (label.value !== 'CONTAMINATION') return; start = point(event); canvas.setPointerCapture(event.pointerId); };
   canvas.onpointermove = event => { if (!start) return; const end = point(event); render({x:Math.min(start.x,end.x),y:Math.min(start.y,end.y),width:Math.abs(end.x-start.x),height:Math.abs(end.y-start.y)}); };
   canvas.onpointerup = event => { if (!start) return; const end = point(event); const box = {x:Math.min(start.x,end.x),y:Math.min(start.y,end.y),width:Math.abs(end.x-start.x),height:Math.abs(end.y-start.y),label:'contamination'}; start = null; if (box.width > .01 && box.height > .01) boxes.push(box); render(); };

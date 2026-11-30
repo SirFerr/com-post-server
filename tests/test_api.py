@@ -2,8 +2,10 @@ import io
 import json
 import hashlib
 import hmac
+import httpx
 import jwt
 import pytest
+from unittest.mock import Mock
 from botocore.exceptions import EndpointConnectionError
 from sqlalchemy import select
 
@@ -12,7 +14,7 @@ from app.api import storage as storage_api
 from app.config import get_settings
 from app.database import SessionLocal
 from app.ml_dataset import build_dataset_manifest
-from app.models import AccessSession, AuditLog, Composter, DatasetVersion, DeviceCommand, Incident, MLDatasetSample, Review, ReviewStatus, SessionStatus, StorageObjectAnnotation, User, UserScore
+from app.models import AccessSession, AuditLog, Composter, DatasetVersion, DeviceCommand, Incident, MLDatasetSample, ModelTrainingRun, Review, ReviewStatus, SessionStatus, StorageObjectAnnotation, User, UserScore
 from app.web_support.history import history_presentation
 from tests.conftest import token
 
@@ -102,7 +104,8 @@ def test_web_ml_manual_upload_adds_trainable_sample(ml_client, monkeypatch):
     assert create_page.status_code == 200
     assert 'action="/web/ml/samples"' in create_page.text
     assert 'id="ml-annotator"' in create_page.text
-    assert 'data-ml-filter="unused"' in create_page.text
+    assert "Нет фотографий" in create_page.text
+    assert 'id="ml-filter-state"' not in create_page.text
     boxes = [{"x": 0.1, "y": 0.2, "width": 0.3, "height": 0.4, "label": "contamination"}]
     upload = ml_client.post(
         "/web/ml/samples",
@@ -132,6 +135,9 @@ def test_web_ml_manual_upload_adds_trainable_sample(ml_client, monkeypatch):
     with SessionLocal() as db:
         frozen = json.loads(db.scalars(select(DatasetVersion)).one().manifest)
         assert [row["review_id"] for row in frozen["samples"]] == [f"manual:{sample_id}"]
+    page = ml_client.get("/web/ml")
+    assert "Недостаточно данных" in page.text
+    assert 'action="/web/ml/train"' not in page.text
 
     archive = ml_client.post(
         "/web/ml/samples/archive",
@@ -175,8 +181,27 @@ def test_ml_dataset_page_and_manifest_include_reviewed_photos(ml_client):
     assert 'data-ml-photo=' in page.text
     assert 'data-ml-photo-boxes=' in page.text
     assert 'id="ml-photo-viewer"' in page.text
-    assert "Есть разметка" in page.text
+    assert "Рамок: 1" in page.text
     assert "Без разметки" in page.text
+    assert 'value="untrained"' in page.text
+    assert 'data-ml-edit-url="/web/ml/reviews/reviewed-ml-review/annotations"' in page.text
+    csrf = ml_client.cookies["compost_ml_csrf"]
+    assert ml_client.post("/web/ml/datasets", data={"sample_ids": "review:reviewed-ml-review", "csrf_token": csrf},
+                          follow_redirects=False).status_code == 303
+    boxes = [{"x": 0.25, "y": 0.1, "width": 0.2, "height": 0.2, "label": "contamination"}]
+    assert ml_client.post("/web/ml/reviews/pending-ml-review/annotations",
+                          data={"annotations": json.dumps(boxes), "csrf_token": csrf}).status_code == 404
+    updated = ml_client.post("/web/ml/reviews/reviewed-ml-review/annotations",
+                             data={"annotations": json.dumps(boxes), "csrf_token": csrf})
+    assert updated.json() == {"boxes": boxes}
+    with SessionLocal() as db:
+        frozen = db.scalars(select(DatasetVersion)).one()
+        assert json.loads(frozen.manifest)["samples"][0]["boxes"][0]["x"] == 0.1
+        assert json.loads(db.get(Review, "reviewed-ml-review").annotations)[0]["x"] == 0.1
+        assert build_dataset_manifest(db, ["review:reviewed-ml-review"])["samples"][0]["boxes"] == boxes
+        db.add(ModelTrainingRun(dataset_version=frozen.version, requested_by="admin-1", status="REJECTED"))
+        db.commit()
+    assert 'data-ml-trained="true"' in ml_client.get("/web/ml/dataset-create").text
 
     archived = ml_client.post(
         "/web/ml/samples/archive",
@@ -186,6 +211,92 @@ def test_ml_dataset_page_and_manifest_include_reviewed_photos(ml_client):
     assert archived.status_code == 303
     with SessionLocal() as db:
         assert all(row["review_id"] != "review:reviewed-ml-review" for row in build_dataset_manifest(db)["samples"])
+
+
+def test_ml_page_shows_test_counts_for_the_active_model(ml_client, monkeypatch):
+    assert ml_client.post(
+        "/web/login", data={"email": "admin@example.com", "password": "Password1!"}, follow_redirects=False,
+    ).status_code == 303
+    status = {
+        "status": "ok", "model": "compost-rt-detr-v1", "experimental": True,
+        "test_counts": {"detected": 91, "contaminated": 94, "false_alarms": 15, "clean": 28},
+    }
+    monkeypatch.setattr(
+        web_ml.httpx, "get", lambda url, **_: httpx.Response(200, json=status, request=httpx.Request("GET", url)),
+    )
+    page = ml_client.get("/web/ml")
+    assert page.status_code == 200
+    assert "Тестовая выборка TU Wien" in page.text
+    assert "91 <span>из 94</span>" in page.text
+    assert "15 <span>из 28</span>" in page.text
+
+    status.update(model="color-heuristic-v1", experimental=False, test_counts=None)
+    page = ml_client.get("/web/ml")
+    assert "color-heuristic-v1" in page.text
+    assert "Ложные тревоги" not in page.text
+
+
+def test_ml_training_action_targets_the_ready_version(ml_client):
+    assert ml_client.post(
+        "/web/login", data={"email": "admin@example.com", "password": "Password1!"}, follow_redirects=False,
+    ).status_code == 303
+    manifest = {
+        "schema_version": 5,
+        "selection_policy": "admin-selected-reviewed-v1",
+        "privacy_policy": "minimized-reviewed-photos-v1",
+        "summary": {"samples": 6, "annotated_contamination": 2, "sources": 2},
+    }
+    with SessionLocal() as db:
+        db.add(DatasetVersion(
+            version=7, manifest=json.dumps(manifest), sample_count=6, annotated_count=2, created_by="admin-1",
+        ))
+        db.commit()
+    page = ml_client.get("/web/ml")
+    assert page.status_code == 200
+    assert 'action="/web/ml/train"' in page.text
+    assert 'name="dataset_version" value="7"' in page.text
+    assert ml_client.post(
+        "/web/ml/train", data={"dataset_version": 7, "csrf_token": ml_client.cookies["compost_ml_csrf"]},
+        follow_redirects=False,
+    ).status_code == 303
+    page = ml_client.get("/web/ml")
+    assert "В очереди" in page.text
+    assert "Обучение занято" in page.text
+
+
+def test_ml_model_selection_requires_the_current_password(ml_client, monkeypatch):
+    assert ml_client.post(
+        "/web/login", data={"email": "admin@example.com", "password": "Password1!"}, follow_redirects=False,
+    ).status_code == 303
+    manifest = {
+        "schema_version": 5,
+        "selection_policy": "admin-selected-reviewed-v1",
+        "privacy_policy": "minimized-reviewed-photos-v1",
+        "summary": {"samples": 60, "annotated_contamination": 25, "sources": 3, "splits": {"test": 40}},
+        "samples": [
+            {"source": "manual", "user_id": None, "split": "test", "label": label}
+            for label in ("clean", "contamination") for _ in range(20)
+        ],
+    }
+    with SessionLocal() as db:
+        db.add(DatasetVersion(
+            version=9, manifest=json.dumps(manifest), sample_count=60, annotated_count=25, created_by="admin-1",
+        ))
+        db.flush()
+        db.add(ModelTrainingRun(id="ml-run", dataset_version=9, requested_by="admin-1", status="PASSED",
+                                artifact_prefix="ml/runs/ml-run", metrics='{"production_eligible": true}'))
+        db.commit()
+    storage = Mock()
+    monkeypatch.setattr(web_ml.boto3, "client", Mock(return_value=storage))
+    page = ml_client.get("/web/ml")
+    assert 'data-model-choice="/web/ml/runs/ml-run/deploy"' in page.text
+    path = "/web/ml/runs/ml-run/deploy"
+    data = {"csrf_token": ml_client.cookies["compost_ml_csrf"]}
+    assert ml_client.post(path, data=data).status_code == 403
+    assert ml_client.post(path, data={**data, "password": "incorrect"}).status_code == 403
+    storage.put_object.assert_not_called()
+    assert ml_client.post(path, data={**data, "password": "Password1!"}, follow_redirects=False).status_code == 303
+    assert json.loads(storage.put_object.call_args.kwargs["Body"])["run_id"] == "ml-run"
 
 
 def test_audit_entity_id_accepts_storage_keys():

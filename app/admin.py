@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from .config import get_settings
 from .database import get_db
 from .domain.accounts import set_user_block
+from .domain.moderation import resolve_stored_violation
 from .domain.scores import adjust_user_score
 from .domain.incidents import audit_incident_resolved, set_full_state_from_incident, sync_full_state_after_incident_change
 from .ml_dataset import freeze_dataset_version
@@ -147,16 +148,7 @@ def resolve_violation(violation_id: str, db: Session = Depends(get_db), actor: U
         audit_incident_resolved(db, actor, incident, "ADMIN_API")
         db.commit()
         return {"status": "resolved"}
-    violation.is_active = False
-    violation.resolved_by = actor.id
-    violation.resolved_at = datetime.now(timezone.utc)
-    db.flush()
-    remaining = db.scalar(select(func.count(Violation.id)).where(Violation.user_id == violation.user_id, Violation.is_active.is_(True))) or 0
-    user = db.get(User, violation.user_id)
-    if user and remaining < 3 and user.ban_reason == "Three active composting violations":
-        user.is_blocked = False
-        user.ban_reason = None
-        user.ban_until = None
+    remaining = resolve_stored_violation(db, violation, actor)
     audit(db, actor, "violation", violation.id, "VIOLATION_RESOLVED", {"remaining": remaining})
     db.commit()
     return {"status": "resolved"}

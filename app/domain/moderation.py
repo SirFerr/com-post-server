@@ -39,14 +39,24 @@ def active_violation_count(db: Session, user_id: str) -> int:
     ) or 0
 
 
-def resolve_violation(db: Session, violation: Violation, actor: User, user: User) -> None:
+def resolve_violation(db: Session, violation: Violation, actor: User, user: User) -> int:
     violation.is_active = False
     violation.resolved_by = actor.id
     violation.resolved_at = datetime.now(timezone.utc)
     db.flush()
-    if user.ban_reason == AUTOMATIC_BAN_REASON and active_violation_count(db, user.id) < 3:
+    remaining = active_violation_count(db, user.id)
+    if user.ban_reason == AUTOMATIC_BAN_REASON and remaining < 3:
         user.is_blocked = False
         user.ban_reason = None
+        user.ban_until = None
+    return remaining
+
+
+def resolve_stored_violation(db: Session, violation: Violation, actor: User) -> int:
+    # Match the lock order used when an appeal updates the same records.
+    user = db.get(User, violation.user_id, with_for_update=True, populate_existing=True)
+    db.refresh(violation, with_for_update=True)
+    return resolve_violation(db, violation, actor, user)
 
 
 def reward_review(db: Session, session: AccessSession, approved: bool) -> int:

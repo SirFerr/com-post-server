@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..domain.moderation import resolve_violation
+from ..domain.moderation import resolve_stored_violation
 from ..domain.reviews import completed_review, decide_review, recheck_review, review_needs_attention, review_queue_order
 from ..models import AccessSession, Review, Role, User, Violation
 from ..schemas import ModerateRequest
@@ -78,10 +78,7 @@ def cancel_violation(violation_id: str, db: Session = Depends(get_db), moderator
     violation = db.get(Violation, violation_id)
     if not violation:
         raise HTTPException(404, "Violation not found")
-    user = db.scalar(select(User).where(User.id == violation.user_id).with_for_update())
-    db.refresh(violation, with_for_update=True)
-    if violation.is_active:
-        resolve_violation(db, violation, moderator, user)
+    resolve_stored_violation(db, violation, moderator)
     audit(db, moderator, "violation", violation.id, "VIOLATION_CANCELLED")
     db.commit()
     return {"status": "cancelled"}

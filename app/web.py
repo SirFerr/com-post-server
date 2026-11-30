@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from .database import get_db
 from .domain.accounts import change_own_password, set_user_block
+from .domain.moderation import resolve_stored_violation
 from .domain.reviews import completed_review, decide_review, recheck_review, review_needs_attention, review_queue_order
 from .config import get_settings
 from .domain.incidents import audit_incident_resolved, set_full_state_from_incident, sync_full_state_after_incident_change
@@ -894,16 +895,7 @@ def resolve_violation_web(request: Request, violation_id: str, csrf_token: str =
         audit_incident_resolved(db, actor, incident, "WEB")
         db.commit()
         return RedirectResponse("/web/violations", 303)
-    violation.is_active = False
-    violation.resolved_by = actor.id
-    violation.resolved_at = datetime.now(timezone.utc)
-    db.flush()
-    remaining = db.scalar(select(func.count(Violation.id)).where(Violation.user_id == violation.user_id, Violation.is_active.is_(True))) or 0
-    user = db.get(User, violation.user_id)
-    if user and remaining < 3 and user.ban_reason == "Three active composting violations":
-        user.is_blocked = False
-        user.ban_reason = None
-        user.ban_until = None
+    remaining = resolve_stored_violation(db, violation, actor)
     audit(db, actor, "violation", violation.id, "VIOLATION_RESOLVED", {"remaining": remaining})
     db.commit()
     return RedirectResponse("/web/violations", 303)

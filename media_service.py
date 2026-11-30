@@ -110,14 +110,28 @@ def upload_photo(
 @app.get("/objects", dependencies=private)
 def list_objects(
     prefix: str = Query("", max_length=256),
+    filename: str = Query("", max_length=256),
     limit: int = Query(100, ge=1, le=200),
     cursor: str | None = Query(None, max_length=1024),
 ):
+    needle = filename.strip().casefold()
+    objects = []
     try:
-        page = _storage().list_objects_v2(
-            Bucket=_bucket(), Prefix=prefix, MaxKeys=limit,
-            **({"ContinuationToken": cursor} if cursor else {}),
-        )
+        storage = _storage()
+        # S3 only indexes full-key prefixes. Return a continuation even when a
+        # bounded scan has yet to find a full page of name matches.
+        for _ in range(12 if needle else 1):
+            page = storage.list_objects_v2(
+                Bucket=_bucket(), Prefix=prefix, MaxKeys=limit - len(objects),
+                **({"ContinuationToken": cursor} if cursor else {}),
+            )
+            objects.extend(
+                row for row in page.get("Contents", [])
+                if not needle or needle in row["Key"].rsplit("/", 1)[-1].casefold()
+            )
+            cursor = page.get("NextContinuationToken")
+            if not cursor or len(objects) == limit:
+                break
     except Exception as exc:
         raise HTTPException(503, "Photo object store is unavailable") from exc
     return {
@@ -127,9 +141,9 @@ def list_objects(
                 "size": item["Size"],
                 "modified": item["LastModified"].isoformat() if hasattr(item["LastModified"], "isoformat") else item["LastModified"],
             }
-            for item in page.get("Contents", [])
+            for item in objects
         ],
-        "cursor": page.get("NextContinuationToken"),
+        "cursor": cursor,
     }
 
 

@@ -62,9 +62,10 @@ def moderation_history(db: Session = Depends(get_db), _: User = Depends(require_
 
 @router.post("/reviews/{review_id}")
 def moderate(review_id: str, data: ModerateRequest, db: Session = Depends(get_db), moderator: User = Depends(require_roles(Role.MODERATOR, Role.ADMIN))):
+    annotations = data.annotations if "annotations" in data.model_fields_set else None
     return decide_review(db, moderator, review_id, approved=data.approved,
                          create_incident=data.create_incident, incident_kind=data.incident_kind,
-                         comment=data.comment, annotations=data.annotations)
+                         comment=data.comment, annotations=annotations)
 
 
 @router.post("/reviews/{review_id}/appeal")

@@ -59,10 +59,12 @@ def presigned_url(key: str) -> str:
     return _request("GET", "/objects/url", params={"key": key})["url"]
 
 
-def list_media_objects(prefix: str = "", limit: int = 100, cursor: str | None = None) -> dict:
+def list_media_objects(prefix: str = "", limit: int = 100, cursor: str | None = None, filename: str = "") -> dict:
     params = {"prefix": prefix, "limit": limit}
     if cursor:
         params["cursor"] = cursor
+    if filename:
+        params["filename"] = filename
     return _request("GET", "/objects", params=params)
 
 
@@ -79,8 +81,8 @@ def _modified_at(value: str | datetime | None) -> datetime | None:
 class MediaStorageClient:
     """Small compatibility adapter for existing admin storage presenters."""
 
-    def list_objects_v2(self, *, Bucket: str, Prefix: str = "", MaxKeys: int = 100, ContinuationToken: str | None = None):
-        result = list_media_objects(Prefix, MaxKeys, ContinuationToken)
+    def list_objects_v2(self, *, Bucket: str, Prefix: str = "", MaxKeys: int = 100, ContinuationToken: str | None = None, Filename: str = ""):
+        result = list_media_objects(Prefix, MaxKeys, ContinuationToken, Filename)
         return {
             "Contents": [
                 {"Key": row["key"], "Size": row["size"], "LastModified": _modified_at(row["modified"])}
@@ -102,3 +104,8 @@ class MediaStorageClient:
 
 def storage_client() -> MediaStorageClient:
     return MediaStorageClient()
+
+
+def photo_search_options(query: str) -> dict[str, str]:
+    value = query.strip()
+    return {"Prefix": value} if "/" in value else {"Filename": value}

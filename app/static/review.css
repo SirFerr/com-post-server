@@ -36,6 +36,9 @@
 .annotation-toolbar{position:absolute;left:16px;bottom:16px;display:flex;align-items:center;gap:8px;padding:8px;border-radius:12px;background:#101410dd;color:#fff}
 .annotation-toolbar button{padding:8px 12px}
 .annotation-toolbar span{font-size:12px;opacity:.8}
+.annotation-toolbar[hidden],.review-annotation-actions [hidden]{display:none}
+.review-annotation-actions{display:flex;flex-wrap:wrap;gap:8px}
+.review-actions button:disabled{opacity:.5;cursor:default}
 .box-controls{position:absolute;z-index:4;display:flex;gap:6px;transform:translateX(-50%);pointer-events:auto}
 .box-controls[hidden]{display:none}
 .box-controls button{box-sizing:border-box;flex:0 0 34px;width:34px;min-width:34px;height:34px;aspect-ratio:1;padding:0;border:2px solid #d7ff39;border-radius:50%;background:#101410;color:#fff;font-size:20px;line-height:1;box-shadow:0 3px 12px #0009}

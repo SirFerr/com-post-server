@@ -78,7 +78,7 @@
     <label>Рамка<select id="ml-box-index"></select></label>
     <button type="button" class="secondary" data-ml-remove-box>Удалить рамку</button>
     <button type="button" class="secondary" data-ml-cancel-edit>Отмена</button>
-    <button type="submit">Сохранить</button>
+    <button type="submit">Сохранить разметку</button>
     <p class="muted" role="status">Обведите загрязнение на фото.</p>
   </form>
 </dialog>
@@ -133,15 +133,18 @@
   const photoDialogCanvas = photoDialog.querySelector('canvas');
   const photoTitle = document.getElementById('ml-photo-title');
   const edit = photoDialog.querySelector('[data-ml-edit]');
+  const closePhoto = photoDialog.querySelector('[data-ml-close]');
   const editor = document.getElementById('ml-box-editor');
   const boxIndex = document.getElementById('ml-box-index');
   const removeBox = editor.querySelector('[data-ml-remove-box]');
+  const cancelEdit = editor.querySelector('[data-ml-cancel-edit]');
   const saveBoxes = editor.querySelector('button[type="submit"]');
   const editStatus = editor.querySelector('[role="status"]');
   let viewerBoxes = [];
   let photoButton = null;
   let dragStart = null;
   let draftBox = null;
+  let saving = false;
   const checked = (visibleOnly = false) => rows.filter(row => (!visibleOnly || !row.hidden) && row.querySelector('.ml-sample-check').checked);
   const addIds = (form, selected) => {
     form.querySelectorAll('[data-generated-id]').forEach(input => input.remove());
@@ -230,7 +233,9 @@
   const refreshBoxPicker = index => {
     boxIndex.replaceChildren(...viewerBoxes.map((_, position) => new Option(`Рамка ${position + 1}`)));
     boxIndex.selectedIndex = Math.min(index, viewerBoxes.length - 1);
-    boxIndex.disabled = removeBox.disabled = saveBoxes.disabled = viewerBoxes.length === 0;
+    boxIndex.disabled = removeBox.disabled = saving || viewerBoxes.length === 0;
+    saveBoxes.disabled = saving || viewerBoxes.length === 0 ||
+      JSON.stringify(viewerBoxes) === JSON.stringify(JSON.parse(photoButton.dataset.mlPhotoBoxes || '[]'));
     drawViewerBoxes();
   };
   const toggleEditor = active => {
@@ -253,8 +258,14 @@
   });
   photoDialogImage.addEventListener('load', drawViewerBoxes);
   new ResizeObserver(drawViewerBoxes).observe(photoDialogStage);
-  photoDialog.querySelector('[data-ml-close]').onclick = () => photoDialog.close();
-  photoDialog.onclick = event => { if (event.target === photoDialog) photoDialog.close(); };
+  closePhoto.onclick = () => { if (!saving) photoDialog.close(); };
+  photoDialog.onclick = event => { if (event.target === photoDialog && !saving) photoDialog.close(); };
+  photoDialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
+  photoDialog.addEventListener('close', () => {
+    viewerBoxes = [];
+    photoButton = null;
+    toggleEditor(false);
+  });
   edit.onclick = () => {
     editStatus.textContent = 'Обведите загрязнение на фото.';
     toggleEditor(true);
@@ -273,7 +284,7 @@
     width: Math.abs(dragStart.x - end.x), height: Math.abs(dragStart.y - end.y), label: 'contamination',
   });
   photoDialogCanvas.onpointerdown = event => {
-    if (event.button !== 0 || editor.hidden) return;
+    if (event.button !== 0 || editor.hidden || saving) return;
     dragStart = normalizedPoint(event);
     if (dragStart) photoDialogCanvas.setPointerCapture(event.pointerId);
   };
@@ -307,16 +318,18 @@
     viewerBoxes.splice(index, 1);
     refreshBoxPicker(index);
   };
-  editor.querySelector('[data-ml-cancel-edit]').onclick = () => {
+  cancelEdit.onclick = () => {
     viewerBoxes = JSON.parse(photoButton.dataset.mlPhotoBoxes);
     toggleEditor(false);
   };
   editor.onsubmit = async event => {
     event.preventDefault();
+    if (saveBoxes.disabled || dragStart) return;
     const target = photoButton;
     const data = new FormData(editor);
     data.set('annotations', JSON.stringify(viewerBoxes));
-    saveBoxes.disabled = true;
+    saving = closePhoto.disabled = cancelEdit.disabled = true;
+    refreshBoxPicker(boxIndex.selectedIndex);
     try {
       const response = await fetch(target.dataset.mlEditUrl, {method: 'POST', body: data});
       const result = await response.json();
@@ -338,7 +351,8 @@
     } catch {
       editStatus.textContent = 'Не удалось сохранить разметку';
     } finally {
-      saveBoxes.disabled = false;
+      saving = closePhoto.disabled = cancelEdit.disabled = false;
+      if (!editor.hidden) refreshBoxPicker(boxIndex.selectedIndex);
     }
   };
   create.onclick = () => {
@@ -369,11 +383,9 @@
   const field = document.getElementById('ml-annotations');
   const status = document.getElementById('ml-upload-status');
   let boxes = [], start = null, objectUrl = null;
-  const sync = () => { field.value = JSON.stringify(boxes); };
   const render = draft => {
     const context = canvas.getContext('2d'); context.clearRect(0, 0, canvas.width, canvas.height);
     [...boxes, ...(draft ? [draft] : [])].forEach(box => { context.strokeStyle = '#d7ff39'; context.lineWidth = 3; context.strokeRect(box.x * canvas.width, box.y * canvas.height, box.width * canvas.width, box.height * canvas.height); });
-    sync();
   };
   const resize = () => { canvas.width = image.clientWidth; canvas.height = image.clientHeight; render(); };
   const point = event => { const rect = canvas.getBoundingClientRect(); return {x:(event.clientX-rect.left)/rect.width,y:(event.clientY-rect.top)/rect.height}; };
@@ -383,15 +395,23 @@
     status.hidden = !needsBoxes;
     status.textContent = needsBoxes ? 'Обведите загрязнения на фото.' : '';
   };
-  input.onchange = () => { if (objectUrl) URL.revokeObjectURL(objectUrl); boxes = []; sync(); const file = input.files[0]; host.hidden = !file; updateAnnotation(); if (file) { objectUrl = URL.createObjectURL(file); image.src = objectUrl; } };
+  input.onchange = () => { if (objectUrl) URL.revokeObjectURL(objectUrl); boxes = []; start = null; const file = input.files[0]; host.hidden = !file; updateAnnotation(); if (file) { objectUrl = URL.createObjectURL(file); image.src = objectUrl; } };
   image.onload = resize; window.addEventListener('resize', resize);
-  label.onchange = () => { if (label.value === 'CLEAN') boxes = []; updateAnnotation(); render(); };
+  label.onchange = () => { start = null; if (label.value === 'CLEAN') boxes = []; updateAnnotation(); render(); };
   canvas.onpointerdown = event => { if (label.value !== 'CONTAMINATION') return; start = point(event); canvas.setPointerCapture(event.pointerId); };
   canvas.onpointermove = event => { if (!start) return; const end = point(event); render({x:Math.min(start.x,end.x),y:Math.min(start.y,end.y),width:Math.abs(end.x-start.x),height:Math.abs(end.y-start.y)}); };
   canvas.onpointerup = event => { if (!start) return; const end = point(event); const box = {x:Math.min(start.x,end.x),y:Math.min(start.y,end.y),width:Math.abs(end.x-start.x),height:Math.abs(end.y-start.y),label:'contamination'}; start = null; if (box.width > .01 && box.height > .01) boxes.push(box); render(); };
+  canvas.onpointercancel = () => { start = null; render(); };
   actions.querySelector('[data-ml-action="undo"]').onclick = () => { boxes.pop(); render(); };
   actions.querySelector('[data-ml-action="clear"]').onclick = () => { boxes = []; render(); };
-  form.onsubmit = event => { if (label.value === 'CONTAMINATION' && !boxes.length) { event.preventDefault(); status.textContent = 'Отметьте хотя бы один загрязняющий объект.'; } };
+  form.onsubmit = event => {
+    if (start || (label.value === 'CONTAMINATION' && !boxes.length)) {
+      event.preventDefault();
+      if (!boxes.length) status.textContent = 'Отметьте хотя бы один загрязняющий объект.';
+      return;
+    }
+    field.value = JSON.stringify(boxes);
+  };
 })();
 </script>
 {% endblock %}

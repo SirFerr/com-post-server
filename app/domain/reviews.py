@@ -60,7 +60,8 @@ def decide_review(db: Session, actor: User, review_id: str, *, approved: bool,
     review.status = ReviewStatus.APPROVED if approved else ReviewStatus.REJECTED
     comment = (comment or "").strip()
     review.comment = (comment or None) if create_incident else (None if approved else "Обнаружено загрязнение")
-    review.annotations = json.dumps(annotations or [], ensure_ascii=False)
+    if annotations is not None:
+        review.annotations = json.dumps(annotations, ensure_ascii=False)
     review.reviewed_by = actor.id
     review.reviewed_at = datetime.now(timezone.utc)
     session = db.get(AccessSession, review.session_id)

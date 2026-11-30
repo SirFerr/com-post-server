@@ -3,7 +3,7 @@
 {% block content %}
 <header class="page-header"><h1>S3-файлы</h1></header>
 <div class="storage-tools">
-  <form class="filters" method="get"><input name="q" value="{{ q }}" placeholder="Например: deposits/"><button>Найти</button></form>
+  <form class="filters" method="get"><input name="q" value="{{ q }}" aria-label="Имя или путь файла" placeholder="Имя или путь файла" maxlength="256"><button>Найти</button></form>
 </div>
 {% if storage_error %}<div class="empty">S3 недоступен: {{ storage_error }}</div>{% endif %}
 <section class="storage-grid">{% for file in files %}
@@ -15,6 +15,6 @@
       <a class="storage-key" href="{{ file.detail_url }}" title="{{ file.key }}">{{ file.key }}</a>
     </div>
   </article>
-{% else %}<div class="empty">Файлы не найдены.</div>{% endfor %}</section>
+{% else %}<div class="empty">{{ 'На этой странице нет совпадений' if next_cursor else 'Файлы не найдены' }}</div>{% endfor %}</section>
 {% if page > 1 or next_cursor %}<nav class="filters" aria-label="Страницы">{% if page > 1 %}<button type="button" onclick="history.back()">Назад</button>{% endif %}<span>Страница {{ page }}</span>{% if next_cursor %}<a href="?q={{ q|urlencode }}&cursor={{ next_cursor|urlencode }}&page={{ page + 1 }}">Дальше</a>{% endif %}</nav>{% endif %}
 {% endblock %}

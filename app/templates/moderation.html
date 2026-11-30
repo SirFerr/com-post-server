@@ -20,8 +20,8 @@
       <div class="annotation-stage" data-review="{{ row.review.id }}" data-boxes='{{ row.annotations|e }}'>
         <img src="{{ row.photo_url }}" alt="Фото загрузки">
         <canvas></canvas>
-        <button type="button" class="dialog-close" onclick="this.closest('dialog').close()">×</button>
-        <div class="annotation-toolbar"><button type="button" data-action="undo">Отменить</button><button type="button" data-action="clear">Очистить</button><span>Протяните мышью по загрязнению</span></div>
+        <button type="button" class="dialog-close" aria-label="Закрыть проверку" onclick="this.closest('dialog').close()">×</button>
+        <div class="annotation-toolbar" hidden><button type="button" data-action="undo">Удалить последнюю</button><button type="button" data-action="clear">Очистить</button></div>
       </div>
       <div class="review-dialog-panel">
         <small>{{ row.session.composter.name }} · {{ row.session.user.email }}</small>
@@ -35,10 +35,15 @@
         {% endif %}
         <form method="post" action="/web/reviews/{{ row.review.id }}{{ '/appeal' if appeal else '' }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <input type="hidden" name="annotations" value="{{ row.annotations|e }}">
+          <input type="hidden" name="annotations" disabled>
           {% if appeal %}
           <label>Причина решения<textarea name="comment" rows="3" maxlength="1000"></textarea></label>
           {% endif %}
+          <div class="review-annotation-actions">
+            <button type="button" class="secondary" data-annotation-edit>Изменить разметку</button>
+            <button type="button" data-annotation-apply hidden>Применить разметку</button>
+            <button type="button" class="secondary" data-annotation-cancel hidden>Отмена</button>
+          </div>
           <div class="review-actions"><button name="action" value="APPROVE" formnovalidate>Нарушений нет</button><button class="danger" name="action" value="CONTAMINATION" formnovalidate>Обнаружено загрязнение</button></div>
           {% if not appeal %}<button type="button" class="incident-toggle" data-action="toggle-incident">Обнаружен другой инцидент</button>
           <div class="incident-create" hidden>
@@ -78,12 +83,21 @@
 <script>
 document.querySelectorAll('.annotation-stage').forEach(stage => {
   const canvas = stage.querySelector('canvas'), image = stage.querySelector('img');
-  const field = stage.closest('dialog').querySelector('input[name="annotations"]');
+  const dialog = stage.closest('dialog');
+  const form = dialog.querySelector('form');
+  const field = form.querySelector('input[name="annotations"]');
+  const edit = form.querySelector('[data-annotation-edit]');
+  const apply = form.querySelector('[data-annotation-apply]');
+  const cancel = form.querySelector('[data-annotation-cancel]');
+  const toolbar = stage.querySelector('.annotation-toolbar');
+  const decisions = form.querySelectorAll('button[name="action"]');
+  const original = JSON.stringify(JSON.parse(stage.dataset.boxes || '[]'));
   const controls = document.createElement('div');
   controls.className = 'box-controls';
   controls.innerHTML = '<button type="button" data-box-action="move" title="Переместить область" aria-label="Переместить">↕</button><button type="button" data-box-action="delete" title="Удалить область" aria-label="Удалить">×</button>';
   stage.appendChild(controls);
-  let boxes = JSON.parse(stage.dataset.boxes || '[]'), selected = -1, hovered = -1, drag = null;
+  let applied = original, boxes = JSON.parse(original);
+  let editing = false, selected = -1, hovered = -1, drag = null;
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const resize = () => {
     canvas.width = image.clientWidth;
@@ -123,7 +137,7 @@ document.querySelectorAll('.annotation-stage').forEach(stage => {
   };
   const positionControls = () => {
     const index = selected >= 0 ? selected : hovered;
-    if (index < 0 || !boxes[index]) { controls.hidden = true; return; }
+    if (!editing || index < 0 || !boxes[index]) { controls.hidden = true; return; }
     const b = boxes[index];
     controls.hidden = false;
     controls.style.left = `${image.offsetLeft + clamp((b.x + b.width / 2) * canvas.clientWidth, 42, canvas.clientWidth - 42)}px`;
@@ -142,11 +156,40 @@ document.querySelectorAll('.annotation-stage').forEach(stage => {
         ctx.beginPath(); ctx.arc(h.x * canvas.width, h.y * canvas.height, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       });
     }
-    field.value = JSON.stringify(boxes);
     positionControls();
   };
-  const point = e => { const r = canvas.getBoundingClientRect(); return {x:(e.clientX-r.left)/r.width, y:(e.clientY-r.top)/r.height}; };
+  const setEditing = active => {
+    editing = active;
+    boxes = JSON.parse(applied);
+    selected = hovered = -1;
+    drag = null;
+    canvas.style.cursor = active ? 'crosshair' : '';
+    toolbar.hidden = apply.hidden = cancel.hidden = !active;
+    edit.hidden = active;
+    decisions.forEach(button => { button.disabled = active; });
+    render();
+  };
+  edit.onclick = () => setEditing(true);
+  apply.onclick = () => {
+    applied = JSON.stringify(boxes);
+    field.value = applied;
+    field.disabled = applied === original;
+    setEditing(false);
+  };
+  cancel.onclick = () => setEditing(false);
+  form.addEventListener('submit', event => { if (editing) event.preventDefault(); });
+  dialog.addEventListener('close', () => {
+    applied = original;
+    field.value = '';
+    field.disabled = true;
+    setEditing(false);
+  });
+  const point = e => {
+    const r = canvas.getBoundingClientRect();
+    return {x:clamp((e.clientX-r.left)/r.width,0,1), y:clamp((e.clientY-r.top)/r.height,0,1)};
+  };
   canvas.addEventListener('pointerdown', e => {
+    if (!editing || e.button !== 0) return;
     const p = point(e), handle = hitHandle(p), border = hitBorder(p), hit = hitBox(p);
     canvas.setPointerCapture(e.pointerId);
     if (handle) {
@@ -167,6 +210,7 @@ document.querySelectorAll('.annotation-stage').forEach(stage => {
     }
   });
   canvas.addEventListener('pointermove', e => {
+    if (!editing) return;
     const p = point(e);
     if (!drag) {
       hovered = hitBox(p);
@@ -201,9 +245,17 @@ document.querySelectorAll('.annotation-stage').forEach(stage => {
     }
     drag=null; canvas.style.cursor='crosshair'; render();
   });
+  const cancelDrag = () => {
+    if (drag?.original) boxes[drag.index] = drag.original;
+    drag = null;
+    canvas.style.cursor = 'crosshair';
+    render();
+  };
+  canvas.addEventListener('pointercancel', cancelDrag);
   controls.addEventListener('pointerdown', e => e.stopPropagation());
   const moveButton = controls.querySelector('[data-box-action="move"]');
   moveButton.addEventListener('pointerdown', e => {
+    if (!editing || e.button !== 0) return;
     const index = selected >= 0 ? selected : hovered;
     if (index < 0 || !boxes[index]) return;
     e.preventDefault();
@@ -225,7 +277,7 @@ document.querySelectorAll('.annotation-stage').forEach(stage => {
     moveButton.classList.remove('active');
   };
   moveButton.addEventListener('pointerup', finishControlMove);
-  moveButton.addEventListener('pointercancel', finishControlMove);
+  moveButton.addEventListener('pointercancel', () => { cancelDrag(); finishControlMove(); });
   controls.querySelector('[data-box-action="delete"]').onclick = () => {
     const index = selected >= 0 ? selected : hovered;
     if (index >= 0) boxes.splice(index, 1);
@@ -233,6 +285,7 @@ document.querySelectorAll('.annotation-stage').forEach(stage => {
   };
   stage.querySelector('[data-action="undo"]').onclick = () => { boxes.pop(); selected=-1; render(); };
   stage.querySelector('[data-action="clear"]').onclick = () => { boxes=[]; selected=-1; hovered=-1; render(); };
+  setEditing(false);
   image.addEventListener('load', resize); new ResizeObserver(resize).observe(stage);
 });
 document.querySelectorAll('[data-action="toggle-incident"]').forEach(button => {

@@ -16,6 +16,21 @@ def seed_review(review_id):
         db.commit()
 
 
+def test_deciding_without_applied_boxes_preserves_existing_annotations(client):
+    seed_review("pending-draft")
+    box = {"x": 0.12, "y": 0.25, "width": 0.25, "height": 0.25, "label": "contamination"}
+    with SessionLocal() as db:
+        db.get(Review, "pending-draft").annotations = json.dumps([box])
+        db.commit()
+    client.post("/web/login", data={"email": "moderator@example.com", "password": "Password1!"})
+    assert client.post(
+        "/web/reviews/pending-draft",
+        data={"action": "CONTAMINATION", "csrf_token": client.cookies["compost_csrf"]}, follow_redirects=False,
+    ).status_code == 303
+    with SessionLocal() as db:
+        assert json.loads(db.get(Review, "pending-draft").annotations) == [box]
+
+
 def test_single_appeal_is_queued_and_reconciles_the_decision(client):
     user = {"Authorization": f"Bearer {token(client)}"}
     staff = {"Authorization": f"Bearer {token(client, 'moderator@example.com')}"}

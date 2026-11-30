@@ -89,6 +89,41 @@ def test_photo_caller_uses_media_contract(monkeypatch):
     assert calls[1][2]["params"] == {"key": "deposits/test.jpg"}
 
 
+def test_s3_filename_search_walks_pages_and_ignores_directory_names(monkeypatch):
+    monkeypatch.setenv("MEDIA_INTERNAL_TOKEN", "test-internal-token")
+    keys = [
+        "archive/test-0300/a.jpg",
+        "deposits/demo/other.jpg",
+        "deposits/demo/test-0300.jpg",
+        "engineering/one/timestamp-TEST-0300.png",
+    ]
+
+    class PaginatedStorage:
+        def list_objects_v2(self, *, Bucket, Prefix, MaxKeys, ContinuationToken=None):
+            matching_prefix = [key for key in keys if key.startswith(Prefix)]
+            start = int(ContinuationToken or 0)
+            end = start + MaxKeys
+            return {
+                "Contents": [
+                    {"Key": key, "Size": 512, "LastModified": datetime(2026, 9, 19, tzinfo=timezone.utc)}
+                    for key in matching_prefix[start:end]
+                ],
+                "NextContinuationToken": str(end) if end < len(matching_prefix) else None,
+            }
+
+    monkeypatch.setattr(media_service, "_storage", PaginatedStorage)
+    client = TestClient(media_service.app)
+    headers = {"X-Internal-Token": "test-internal-token"}
+    query = {"filename": "TeSt-0300", "limit": 1}
+    first = client.get("/objects", params=query, headers=headers).json()
+    assert [item["key"] for item in first["objects"]] == [keys[2]]
+    second = client.get("/objects", params={**query, "cursor": first["cursor"]}, headers=headers).json()
+    assert [item["key"] for item in second["objects"]] == [keys[3]]
+    assert second["cursor"] is None
+    prefix = client.get("/objects", params={"prefix": "archive/test-0300/"}, headers=headers).json()
+    assert [item["key"] for item in prefix["objects"]] == [keys[0]]
+
+
 def test_media_client_authenticates_internal_http_call(monkeypatch):
     seen = []
 

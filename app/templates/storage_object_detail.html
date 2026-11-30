@@ -73,7 +73,8 @@ if(viewStage){
   const dialog=document.getElementById('storage-annotation-dialog');
   const stage=document.getElementById('object-annotation-editor');
   const image=stage.querySelector('img'),canvas=stage.querySelector('canvas'),ctx=canvas.getContext('2d');
-  const field=document.querySelector('#object-annotation-form input[name="annotations"]');
+  const form=document.getElementById('object-annotation-form');
+  const field=form.querySelector('input[name="annotations"]');
   const editorList=document.getElementById('editor-coordinate-list');
   const savedBoxes=JSON.parse(viewStage.dataset.boxes||'[]');
   const controls=document.createElement('div');
@@ -126,7 +127,6 @@ if(viewStage){
     });
   }
   function syncEditor(){
-    field.value=JSON.stringify(boxes);
     editorList.replaceChildren();
     if(!boxes.length){const empty=document.createElement('div');empty.className='empty';empty.textContent='Объекты не размечены.';editorList.appendChild(empty);return;}
     boxes.forEach((box,index)=>{
@@ -161,7 +161,6 @@ if(viewStage){
       ctx.fillStyle='#caff32';ctx.strokeStyle='#101410';ctx.lineWidth=2;
       handles(boxes[selected]).forEach(handle=>{ctx.beginPath();ctx.arc(handle.x*canvas.width,handle.y*canvas.height,7,0,Math.PI*2);ctx.fill();ctx.stroke();});
     }
-    field.value=JSON.stringify(boxes);
     positionControls();
   }
   canvas.addEventListener('pointerdown',event=>{
@@ -215,6 +214,10 @@ if(viewStage){
     }
     drag=null;canvas.style.cursor='crosshair';render();syncEditor();
   });
+  canvas.addEventListener('pointercancel',()=>{
+    if(drag?.original)boxes[drag.index]=drag.original;
+    drag=null;canvas.style.cursor='crosshair';render();syncEditor();
+  });
   controls.addEventListener('pointerdown',event=>event.stopPropagation());
   controls.querySelector('[data-box-action="delete"]').addEventListener('click',()=>{
     const index=selected>=0?selected:hovered;
@@ -225,8 +228,18 @@ if(viewStage){
   visible.addEventListener('change',()=>{viewCanvas.hidden=!visible.checked;if(visible.checked)draw(viewContext,viewCanvas,savedBoxes);});
   stage.querySelector('[data-action="undo"]').addEventListener('click',()=>{boxes.pop();selected=-1;hovered=-1;render();syncEditor();});
   stage.querySelector('[data-action="clear"]').addEventListener('click',()=>{if(!boxes.length||!confirm('Убрать всю разметку с изображения?'))return;boxes=[];selected=-1;hovered=-1;render();syncEditor();});
+  const resetDraft=()=>{
+    boxes=savedBoxes.map(box=>({...box}));selected=-1;hovered=-1;drag=null;
+    field.value=JSON.stringify(savedBoxes);
+    render();syncEditor();
+  };
+  form.addEventListener('submit',event=>{
+    if(drag){event.preventDefault();return;}
+    field.value=JSON.stringify(boxes);
+  });
+  dialog.addEventListener('close',resetDraft);
   function closeEditor(){dialog.close();}
-  document.getElementById('open-annotation-editor').addEventListener('click',()=>{boxes=savedBoxes.map(box=>({...box}));selected=-1;hovered=-1;syncEditor();dialog.showModal();requestAnimationFrame(resize);});
+  document.getElementById('open-annotation-editor').addEventListener('click',()=>{resetDraft();dialog.showModal();requestAnimationFrame(resize);});
   document.getElementById('close-annotation-editor').addEventListener('click',closeEditor);
   document.getElementById('cancel-annotation-editor').addEventListener('click',closeEditor);
   dialog.addEventListener('click',event=>{if(event.target===dialog)closeEditor();});

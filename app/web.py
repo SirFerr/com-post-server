@@ -21,7 +21,7 @@ from .domain.reviews import completed_review, decide_review, recheck_review, rev
 from .config import get_settings
 from .domain.incidents import audit_incident_resolved, set_full_state_from_incident, sync_full_state_after_incident_change
 from .domain.storage import validated_image
-from .domain.media_client import demo_photo_preview, storage_client, upload_image
+from .domain.media_client import demo_photo_preview, photo_search_options, storage_client, upload_image
 from .models import AccessSession, AuditLog, Composter, DeviceCommand, Incident, MaintenanceRecord, Review, ReviewStatus, Role, ScoreTransaction, StorageObjectAnnotation, User, UserScore, Violation
 from .schemas import validate_password_strength
 from .security import create_web_session, revoke_web_session, verify_password, web_current_user, web_session_cookies
@@ -549,15 +549,15 @@ def storage_demo_preview(name: str, actor: User = Depends(web_current_user)):
 
 
 @router.get("/storage")
-def storage_page(request: Request, q: str = Query(""), cursor: str | None = Query(None, max_length=1024), page: int = Query(1, ge=1), db: Session = Depends(get_db), actor: User = Depends(web_current_user)):
+def storage_page(request: Request, q: str = Query("", max_length=256), cursor: str | None = Query(None, max_length=1024), page: int = Query(1, ge=1), db: Session = Depends(get_db), actor: User = Depends(web_current_user)):
     require_role(actor, Role.ADMIN, Role.ENGINEER, Role.MODERATOR)
     settings = get_settings()
     client = storage_client()
     try:
         result = client.list_objects_v2(
             Bucket=settings.s3_bucket,
-            Prefix=q.strip(),
             MaxKeys=100,
+            **photo_search_options(q),
             **({"ContinuationToken": cursor} if cursor else {}),
         )
         objects = result.get("Contents", [])
@@ -1005,7 +1005,7 @@ async def flasher_audit(request: Request, db: Session = Depends(get_db), actor: 
 
 
 @router.post("/reviews/{review_id}")
-def moderate_review(request: Request, review_id: str, action: str = Form(), comment: str = Form(""), incident_kind: str = Form(""), annotations: str = Form("[]"), csrf_token: str = Form(), db: Session = Depends(get_db), actor: User = Depends(web_current_user)):
+def moderate_review(request: Request, review_id: str, action: str = Form(), comment: str = Form(""), incident_kind: str = Form(""), annotations: str | None = Form(None), csrf_token: str = Form(), db: Session = Depends(get_db), actor: User = Depends(web_current_user)):
     csrf(request, csrf_token)
     require_role(actor, Role.ADMIN, Role.MODERATOR)
     if action not in {"APPROVE", "CONTAMINATION", "INCIDENT"}:
@@ -1014,7 +1014,7 @@ def moderate_review(request: Request, review_id: str, action: str = Form(), comm
     create_incident = action == "INCIDENT"
     decide_review(db, actor, review_id, approved=approved, create_incident=create_incident,
                   incident_kind=incident_kind, comment=comment,
-                  annotations=normalized_annotations(annotations))
+                  annotations=normalized_annotations(annotations) if annotations is not None else None)
     return RedirectResponse("/web/moderation", 303)
 
 

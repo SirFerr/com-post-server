@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..database import get_db
-from ..domain.media_client import storage_client
+from ..domain.media_client import photo_search_options, storage_client
 from ..models import Review, Role, StorageObjectAnnotation, User
 from ..security import require_roles
 from ..services import photo_url
@@ -40,8 +40,8 @@ def storage_objects(
     try:
         page = storage_client().list_objects_v2(
             Bucket=settings.s3_bucket,
-            Prefix=q.strip(),
             MaxKeys=limit,
+            **photo_search_options(q),
             **({"ContinuationToken": cursor} if cursor else {}),
         )
         objects = page.get("Contents", [])

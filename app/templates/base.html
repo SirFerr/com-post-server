@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#D7FF39">
   <title>{% block title %}ComPost{% endblock %} · Панель</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/admin.css?v=30">
-  <link rel="stylesheet" href="/static/review.css?v=15">
+  <link rel="stylesheet" href="/static/admin.css?v=31">
+  <link rel="stylesheet" href="/static/review.css?v=16">
   {% block extra_head %}{% endblock %}
 </head>
 <body>
@@ -17,7 +17,7 @@
 </main>
 <script>
 document.addEventListener('click',event=>{const card=event.target.closest('[data-card-href]');if(card&&!event.target.closest('a,button,input,select,textarea,form,dialog'))location.href=card.dataset.cardHref;});
-document.addEventListener('keydown',event=>{const card=event.target.closest('[data-card-href]');if(card&&(event.key==='Enter'||event.key===' ')){event.preventDefault();location.href=card.dataset.cardHref;}});
+document.addEventListener('keydown',event=>{const card=event.target.closest('[data-card-href]');if(card===event.target&&(event.key==='Enter'||event.key===' ')){event.preventDefault();location.href=card.dataset.cardHref;}});
 document.querySelectorAll('[data-history-filters]').forEach(filters=>{
   const history=filters.closest('.history');
   const rows=[...history.querySelectorAll('[data-history-action]')];
@@ -83,6 +83,7 @@ document.querySelectorAll('[data-history-filters]').forEach(filters=>{
 document.addEventListener('click',event=>document.querySelectorAll('.history-filter-menu[open]').forEach(menu=>{if(!menu.contains(event.target))menu.removeAttribute('open');}));
 document.addEventListener('keydown',event=>{if(event.key==='Escape')document.querySelectorAll('.history-filter-menu[open]').forEach(menu=>menu.removeAttribute('open'));});
 </script>
+<script src="/static/photo-annotations.js?v=1"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

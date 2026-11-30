@@ -17,6 +17,7 @@ from .web import auth_router
 from .web import router as web_router
 from .web_accounts import router as accounts_router
 from .web_ml import router as ml_router
+from .web_support.photos import router as photo_preview_router
 from .web_support.scores import router as score_router
 
 
@@ -36,6 +37,7 @@ def create_app(*, role: str = "combined") -> FastAPI:
         raise ValueError(f"Unknown application role: {role}")
     application = FastAPI(title="Community Compost API", version="0.1.0", lifespan=lifespan)
     application.state.web_console = WEB_CONSOLES.get(role, WEB_CONSOLES["web"])
+    application.state.role = role
     application.add_middleware(RateLimitMiddleware)
     application.add_middleware(ObservabilityMiddleware)
     application.include_router(health_router)
@@ -48,6 +50,8 @@ def create_app(*, role: str = "combined") -> FastAPI:
         application.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
     if role in {"combined", "web", "accounts"}:
         application.include_router(score_router)
+    if role in {"combined", "web", "ml"}:
+        application.include_router(photo_preview_router)
 
     @application.exception_handler(HTTPException)
     async def http_exception_handler(request: Request, exc: HTTPException):

@@ -112,6 +112,7 @@ services:
     build: .
     command: ["uvicorn", "app.web_service:app", "--host", "0.0.0.0", "--port", "8000"]
     environment: &web-environment
+      ANALYTICS_MONITORING_URL: ${ANALYTICS_MONITORING_URL:-http://localhost:3000/d/compost-analytics}
       DATABASE_URL: *database-url
       AUTO_CREATE_SCHEMA: "false"
       JWT_SECRET: local-compose-secret-change-in-production

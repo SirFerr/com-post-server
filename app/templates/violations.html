@@ -1,12 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Инциденты{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="/static/incidents.css?v=1">{% endblock %}
 {% block content %}
 <header class="page-header">
-  <div>
-    <p class="eyebrow">КОНТРОЛЬ КАЧЕСТВА</p>
-    <h1>Инциденты</h1>
-    <p class="muted">Единая очередь результатов модерации, загрязнений, неисправностей и задач оборудования.</p>
-  </div>
+  <h1>Инциденты</h1>
   <div class="page-actions">
     {% if actor.role.value in ['ADMIN','ENGINEER'] %}<button type="button" onclick="document.getElementById('create-incident').showModal()">Добавить</button>{% endif %}
     <span class="counter">{{ violations|length }}</span>
@@ -16,7 +13,7 @@
 <dialog id="create-incident" class="confirm-dialog incident-dialog">
   <form method="post" action="/web/violations/create" enctype="multipart/form-data" class="form-grid">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <div class="wide"><p class="eyebrow">РУЧНАЯ ЗАПИСЬ</p><h2>Новый инцидент</h2><p class="muted">Фото необязательно. Запись сразу появится в общей очереди.</p></div>
+    <h2 class="wide">Новый инцидент</h2>
     <label>Тип<select name="kind"><option value="CONTAMINATION">Загрязнение</option><option value="OVERFLOW">Переполнение</option><option value="LOCK">Замок</option><option value="DEVICE">Неисправность устройства</option><option value="MAINTENANCE">Обслуживание</option><option value="OTHER">Другое</option></select></label>
     <label>Приоритет<select name="severity"><option value="LOW">Низкий</option><option value="MEDIUM" selected>Средний</option><option value="HIGH">Высокий</option><option value="CRITICAL">Критический</option></select></label>
     <label class="wide">Компостер<select name="composter_id"><option value="">Без привязки</option>{% for composter in composters %}<option value="{{ composter.id }}">{{ composter.name }} · {{ composter.device_id }}</option>{% endfor %}</select></label>
@@ -31,7 +28,7 @@
 {% for row in violations %}
   <article class="violation-card clickable-card" data-card-href="/web/violations/{{ row.id }}" role="link" tabindex="0">
     <a class="violation-photo" href="/web/violations/{{ row.id }}">
-      {% if row.photo_url %}<img src="{{ row.photo_url }}" alt="Фото нарушения" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="photo-placeholder" hidden>Фото недоступно</span>{% else %}<span class="photo-placeholder">Фото недоступно</span>{% endif %}
+      {% if row.photo_url %}<img src="{{ row.photo_url }}" alt="Фото инцидента" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="photo-placeholder" hidden>Фото недоступно</span>{% else %}<span class="photo-placeholder">Без фото</span>{% endif %}
     </a>
     <div class="violation-body">
       <div class="violation-main">

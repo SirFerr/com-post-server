@@ -59,7 +59,7 @@
   </article>
 </section>
 <section class="panel detail-section">
-  <div class="section-heading"><div><p class="eyebrow">СВЯЗИ</p><h2>Где используется файл</h2></div><span class="status">{{ references|length }}</span></div>
+  <div class="section-heading"><h2>Где используется файл</h2><span class="status">{{ references|length }}</span></div>
   <div class="reference-list">{% for item in references %}<a href="{{ item.url or '#' }}"><span><small>{{ item.type }}</small><strong>{{ item.title }}</strong></span><code>{{ item.meta }}</code></a>{% else %}<div class="empty">Связанные проверки, нарушения или работы не найдены.</div>{% endfor %}</div>
 </section>
 {% if audits %}<section class="panel detail-section"><h2>Действия с файлом</h2><div class="audit-list">{% for row in audits %}<a href="/web/history/{{ row.id }}"><strong>{{ row.action }}</strong><span>{{ row.created_at }}</span></a>{% endfor %}</div></section>{% endif %}
@@ -137,7 +137,9 @@ if(viewStage){
       row.append(title,coords,remove);editorList.appendChild(row);
     });
   }
-  function resizeView(){viewCanvas.width=viewImage.clientWidth;viewCanvas.height=viewImage.clientHeight;if(visible.checked)draw(viewContext,viewCanvas,savedBoxes);}
+  function resizeView(){
+    if(alignPhotoCanvas(viewStage,viewImage,viewCanvas)&&visible.checked)draw(viewContext,viewCanvas,savedBoxes);
+  }
   function resize(){
     if(!image.naturalWidth||!image.naturalHeight)return;
     const areaWidth=image.clientWidth,areaHeight=image.clientHeight;

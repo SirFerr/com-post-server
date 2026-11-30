@@ -1,0 +1,78 @@
+{
+  "uid": "compost-analytics",
+  "title": "ComPost · Аналитика",
+  "tags": ["compost", "moderation"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {"from": "now-24h", "to": "now"},
+  "panels": [
+    {
+      "id": 1,
+      "title": "Пользователи",
+      "type": "stat",
+      "datasource": {"type": "prometheus", "uid": "compost-prometheus"},
+      "gridPos": {"x": 0, "y": 0, "w": 4, "h": 4},
+      "targets": [{"refId": "A", "expr": "max(compost_registered_users{service=\"api\"})", "instant": true, "range": false}],
+      "options": {"graphMode": "none", "colorMode": "none", "textMode": "value"}
+    },
+    {
+      "id": 2,
+      "title": "Проверено",
+      "type": "stat",
+      "datasource": {"type": "prometheus", "uid": "compost-prometheus"},
+      "gridPos": {"x": 4, "y": 0, "w": 5, "h": 4},
+      "targets": [{"refId": "A", "expr": "sum(max by (status) (compost_review_count{service=\"api\",status=~\"APPROVED|REJECTED\"}))", "instant": true, "range": false}],
+      "options": {"graphMode": "none", "colorMode": "none", "textMode": "value"}
+    },
+    {
+      "id": 3,
+      "title": "Принято",
+      "type": "stat",
+      "datasource": {"type": "prometheus", "uid": "compost-prometheus"},
+      "gridPos": {"x": 9, "y": 0, "w": 5, "h": 4},
+      "targets": [{"refId": "A", "expr": "max(compost_review_count{service=\"api\",status=\"APPROVED\"})", "instant": true, "range": false}],
+      "fieldConfig": {"defaults": {"color": {"mode": "fixed", "fixedColor": "green"}}, "overrides": []},
+      "options": {"graphMode": "none", "colorMode": "value", "textMode": "value"}
+    },
+    {
+      "id": 4,
+      "title": "Отклонено",
+      "type": "stat",
+      "datasource": {"type": "prometheus", "uid": "compost-prometheus"},
+      "gridPos": {"x": 14, "y": 0, "w": 5, "h": 4},
+      "targets": [{"refId": "A", "expr": "max(compost_review_count{service=\"api\",status=\"REJECTED\"})", "instant": true, "range": false}],
+      "fieldConfig": {"defaults": {"color": {"mode": "fixed", "fixedColor": "red"}}, "overrides": []},
+      "options": {"graphMode": "none", "colorMode": "value", "textMode": "value"}
+    },
+    {
+      "id": 5,
+      "title": "Доля принятых",
+      "type": "stat",
+      "datasource": {"type": "prometheus", "uid": "compost-prometheus"},
+      "gridPos": {"x": 19, "y": 0, "w": 5, "h": 4},
+      "targets": [{
+        "refId": "A",
+        "expr": "100 * max(compost_review_count{service=\"api\",status=\"APPROVED\"}) / clamp_min(sum(max by (status) (compost_review_count{service=\"api\",status=~\"APPROVED|REJECTED\"})), 1)",
+        "instant": true,
+        "range": false
+      }],
+      "fieldConfig": {"defaults": {"unit": "percent", "decimals": 1}, "overrides": []},
+      "options": {"graphMode": "none", "colorMode": "none", "textMode": "value"}
+    },
+    {
+      "id": 6,
+      "title": "Решения по закладкам",
+      "type": "timeseries",
+      "datasource": {"type": "prometheus", "uid": "compost-prometheus"},
+      "gridPos": {"x": 0, "y": 4, "w": 24, "h": 9},
+      "targets": [
+        {"refId": "A", "expr": "max(compost_review_count{service=\"api\",status=\"APPROVED\"})", "legendFormat": "Принято"},
+        {"refId": "B", "expr": "max(compost_review_count{service=\"api\",status=\"REJECTED\"})", "legendFormat": "Отклонено"}
+      ],
+      "fieldConfig": {"defaults": {"min": 0, "decimals": 0}, "overrides": []},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}}
+    }
+  ]
+}

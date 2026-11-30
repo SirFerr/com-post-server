@@ -23,7 +23,7 @@
 {% endif %}
 
 <section class="history user-history">
-  <div class="section-heading"><div><p class="eyebrow">ИСТОРИЯ</p><h2>Действия, проверки и фотографии</h2></div><span class="status">{{ history|length }}</span></div>
+  <div class="section-heading"><h2>Действия, проверки и фотографии</h2><span class="status">{{ history|length }}</span></div>
   {{ history_filters([('POINTS', 'Баллы'), ('BANS', 'Блокировки'), ('ROLES', 'Роли'), ('INCIDENT', 'Инциденты'), ('REVIEW', 'Проверки'), ('EQUIPMENT', 'Оборудование'), ('SESSIONS', 'Сессии'), ('STORAGE', 'Файлы'), ('FIRMWARE', 'Прошивка'), ('ML', 'ML'), ('SYSTEM', 'Система')]) }}
   {% for item in history %}
   <article class="clickable-card" data-history-action="{{ item.action }}" data-history-category="{{ item.category or '' }}" data-history-kind="{{ item.tag_class }}" data-history-date="{{ item.created_at.strftime('%Y-%m-%d') }}" data-card-href="{{ item.detail_url }}" role="link" tabindex="0"><span></span><div>
@@ -40,6 +40,3 @@
   <div class="empty history-filter-empty" hidden>В этой категории событий пока нет.</div>
 </section>
 {% endblock %}
-{% block scripts %}<script>
-document.querySelectorAll('.history-stage').forEach(stage=>{const c=stage.querySelector('canvas'),img=stage.querySelector('img'),boxes=JSON.parse(stage.dataset.boxes||'[]');function draw(){const stageRect=stage.getBoundingClientRect(),imageRect=img.getBoundingClientRect(),w=Math.round(imageRect.width),h=Math.round(imageRect.height);if(!w||!h)return;c.style.inset='auto';c.style.left=`${imageRect.left-stageRect.left}px`;c.style.top=`${imageRect.top-stageRect.top}px`;c.style.width=`${w}px`;c.style.height=`${h}px`;c.width=w;c.height=h;const x=c.getContext('2d');x.clearRect(0,0,w,h);x.strokeStyle='#ff3b30';x.lineWidth=3;boxes.forEach(b=>x.strokeRect(b.x*w,b.y*h,b.width*w,b.height*h));}img.addEventListener('load',draw);new ResizeObserver(draw).observe(stage);});
-</script>{% endblock %}

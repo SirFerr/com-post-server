@@ -2,7 +2,7 @@
 {% block title %}Карта{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="/static/vendor/leaflet.css?v=1">{% endblock %}
 {% block content %}
-<header class="page-header map-header"><div><p class="eyebrow">ТОЧКИ</p><h1>Карта компостеров</h1></div></header>
+<header class="page-header map-header"><h1>Карта компостеров</h1></header>
 <div id="composter-map" class="web-map"></div>
 <script id="map-data" type="application/json">{{ markers|tojson }}</script>
 {% endblock %}

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Статусы{% endblock %}
 {% block content %}
-<header class="page-header"><div><p class="eyebrow">РАБОЧЕЕ ПРОСТРАНСТВО</p><h1>Состояние системы</h1><p class="muted">Короткая сводка без журнала технических событий</p></div><span class="live">● Система работает</span></header>
+<header class="page-header"><h1>Состояние системы</h1></header>
 <section class="stats">
   <a href="/web/equipment?status=ACTIVE"><small>Компостеры онлайн</small><strong>{{ stats.available_composters }} / {{ stats.composters }}</strong></a>
   {% if actor.role.value in ['ADMIN','MODERATOR'] %}<a href="/web/moderation"><small>Ожидают проверки</small><strong>{{ stats.pending_reviews }}</strong></a>{% endif %}
@@ -11,8 +11,8 @@
   {% if actor.role.value in ['ADMIN','ENGINEER'] %}<a href="/web/violations"><small>Активные нарушения</small><strong>{{ stats.active_violations }}</strong></a>{% endif %}
 </section>
 <section class="quick-grid">
-  <a class="feature-card" href="/web/equipment"><span>ESP32</span><h2>Оборудование</h2><p>Состояние, настройки и история каждого компостера</p></a>
-  <a class="feature-card" href="/web/map"><span>КАРТА</span><h2>Точки на карте</h2><p>Расположение и доступность общественных компостеров</p></a>
-  {% if actor.role.value in ['ADMIN','MODERATOR'] %}<a class="feature-card" href="/web/moderation"><span>ОЧЕРЕДЬ</span><h2>Модерация</h2><p>{{ stats.pending_reviews }} загрузок ожидают решения</p></a>{% endif %}
+  <a class="feature-card" href="/web/equipment"><h2>Оборудование</h2></a>
+  <a class="feature-card" href="/web/map"><h2>Карта компостеров</h2></a>
+  {% if actor.role.value in ['ADMIN','MODERATOR'] %}<a class="feature-card" href="/web/moderation"><h2>Модерация</h2></a>{% endif %}
 </section>
 {% endblock %}

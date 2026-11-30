@@ -1,0 +1,71 @@
+.violation-grid {
+  display: grid;
+  gap: 10px;
+}
+
+.violation-card {
+  display: grid;
+  grid-template-columns: clamp(76px, 11vw, 118px) minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  padding: 8px 16px 8px 8px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+}
+
+.violation-photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #000;
+}
+
+.violation-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.violation-photo .photo-placeholder {
+  display: grid;
+  min-height: 100%;
+  padding: 8px;
+  place-items: center;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+.violation-photo [hidden] { display: none; }
+
+.violation-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr) max-content;
+  grid-template-areas: "main details action";
+  align-items: center;
+  gap: 10px 20px;
+  min-width: 0;
+}
+
+.violation-main { grid-area: main; min-width: 0; }
+.violation-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.violation-title h2 { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
+.violation-main > p { margin: 6px 0 0; overflow-wrap: anywhere; }
+.violation-reason:link, .violation-reason:visited { color: var(--text); }
+.violation-details { grid-area: details; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.violation-details p { margin: 0 0 3px; }
+.violation-body > form { grid-area: action; justify-self: end; margin: 0; }
+
+@media (max-width: 1120px) {
+  .violation-body {
+    grid-template-columns: minmax(0, 1fr) max-content;
+    grid-template-areas: "main action" "details action";
+    gap: 7px 14px;
+  }
+}
+
+@media (max-width: 540px) {
+  .violation-card { align-items: start; gap: 12px; padding-right: 12px; }
+  .violation-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "main" "details" "action";
+  }
+  .violation-body > form { justify-self: start; }
+}

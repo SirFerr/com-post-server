@@ -1,5 +1,4 @@
 import json
-import re
 import uuid
 from datetime import datetime, timezone
 from urllib.parse import quote
@@ -8,7 +7,7 @@ from botocore.exceptions import BotoCoreError
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import RedirectResponse, Response, StreamingResponse
+from fastapi.responses import RedirectResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
@@ -21,7 +20,7 @@ from .domain.reviews import completed_review, decide_review, recheck_review, rev
 from .config import get_settings
 from .domain.incidents import audit_incident_resolved, set_full_state_from_incident, sync_full_state_after_incident_change
 from .domain.storage import validated_image
-from .domain.media_client import demo_photo_preview, photo_search_options, storage_client, upload_image
+from .domain.media_client import photo_search_options, storage_client, upload_image
 from .models import AccessSession, AuditLog, Composter, DeviceCommand, Incident, MaintenanceRecord, Review, ReviewStatus, Role, ScoreTransaction, StorageObjectAnnotation, User, UserScore, Violation
 from .schemas import validate_password_strength
 from .security import create_web_session, revoke_web_session, verify_password, web_current_user, web_session_cookies
@@ -30,17 +29,12 @@ from .web_support.security import csrf, generate_csrf, require_role
 from .web_support.storage import firmware_rows, firmware_s3, human_size, normalized_annotations
 from .web_support.context import page_context
 from .web_support.history import history_presentation
+from .web_support.photos import photo_preview_url
 from .web_support.users import user_search
 
 router = APIRouter(prefix="/web", include_in_schema=False)
 auth_router = APIRouter(prefix="/web", include_in_schema=False)
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
-
-
-def photo_preview_url(key: str, *, original: str | None = None) -> str:
-    if re.fullmatch(r"deposits/demo-tuw/[A-Za-z0-9_-]+\.jpg", key):
-        return f"/web/storage/demo-preview/{key.rsplit('/', 1)[1]}"
-    return original if original is not None else photo_url(key)
 
 
 def history_rows(db: Session, conditions) -> list[dict]:
@@ -60,14 +54,14 @@ def history_rows(db: Session, conditions) -> list[dict]:
             if review:
                 session = db.get(AccessSession, review.session_id)
                 media = {
-                    "photo_url": photo_url(review.photo_key),
+                    "photo_url": photo_preview_url(review.photo_key),
                     "annotations": json.loads(review.annotations or "[]"),
                     "composter": db.get(Composter, session.composter_id) if session else None,
                 }
         elif row.entity == "composter" and row.action == "CONTAMINATION_REPORTED":
             incident = db.get(Incident, details.get("incident_id")) if details.get("incident_id") else None
             if incident and incident.photo_key:
-                media = {"photo_url": photo_url(incident.photo_key), "annotations": [], "composter": db.get(Composter, row.entity_id)}
+                media = {"photo_url": photo_preview_url(incident.photo_key), "annotations": [], "composter": db.get(Composter, row.entity_id)}
         title, tag, tag_class = history_presentation(row.action)
         result.append({"row": row, "action": row.action, "actor": actors.get(row.user_id), "title": title, "tag": tag, "tag_class": tag_class, "created_at": row.created_at, "detail_url": detail_url, **media})
     return result
@@ -301,7 +295,7 @@ def user_detail(
     review_rows = [{
         "review": review,
         "session": db.get(AccessSession, review.session_id),
-        "photo_url": photo_url(review.photo_key),
+        "photo_url": photo_preview_url(review.photo_key),
         "annotations": json.loads(review.annotations or "[]"),
     } for review in reviews]
     conditions = [
@@ -361,7 +355,7 @@ def user_detail(
             "tag": "Баллы",
             "tag_class": "score-positive" if amount > 0 else "score-negative",
             "created_at": review_audits.get(review.id, {}).get("created_at", review.reviewed_at or review.created_at) if event_kind == "legacy" else item.created_at,
-            "photo_url": photo_url(review.photo_key) if review else None,
+            "photo_url": photo_preview_url(review.photo_key) if review else None,
             "annotations": json.loads(review.annotations or "[]") if review else [],
             "composter": composter,
             "detail_url": detail_url,
@@ -519,7 +513,7 @@ def score_transaction_detail(request: Request, transaction_id: str, db: Session 
             details={},
             entry_actor=db.get(User, transaction.actor_id) if transaction.actor_id else None,
             related_url=f"/web/deposits/{session.id}" if session else f"/web/users/{transaction.user_id}",
-            media={"photo_url": photo_url(review.photo_key), "annotations": json.loads(review.annotations or "[]")} if review else None,
+            media={"photo_url": photo_preview_url(review.photo_key), "annotations": json.loads(review.annotations or "[]")} if review else None,
             score=transaction,
         ),
     )
@@ -540,12 +534,6 @@ def compost_rules(request: Request):
 def moderation_guide(request: Request, actor: User = Depends(web_current_user)):
     require_role(actor, Role.ADMIN, Role.MODERATOR)
     return templates.TemplateResponse(request, "deposit_rules.html", {"staff_guide": True})
-
-
-@router.get("/storage/demo-preview/{name}")
-def storage_demo_preview(name: str, actor: User = Depends(web_current_user)):
-    require_role(actor, Role.ADMIN, Role.ENGINEER, Role.MODERATOR)
-    return Response(demo_photo_preview(name), media_type="image/png", headers={"Cache-Control": "private, no-cache"})
 
 
 @router.get("/storage")
@@ -736,14 +724,14 @@ def violations_page(request: Request, status: str = Query("ACTIVE"), db: Session
         "kind": "USER_VIOLATION",
         "violation": row,
         "active": row.is_active,
-        "reason": row.reason,
+        "reason": "Загрязнение" if row.reason == "CONTAMINATION" else row.reason,
         "created_at": row.created_at,
         "resolved_at": row.resolved_at,
         "user": users.get(row.user_id),
         "source": users.get(row.created_by),
         "resolver": users.get(row.resolved_by),
         "composter": db.get(Composter, sessions[reviews[row.review_id].session_id].composter_id) if row.review_id in reviews and reviews[row.review_id].session_id in sessions else None,
-        "photo_url": photo_url(reviews[row.review_id].photo_key) if row.review_id in reviews else None,
+        "photo_url": photo_preview_url(reviews[row.review_id].photo_key) if row.review_id in reviews else None,
         "annotations": json.loads(reviews[row.review_id].annotations or "[]") if row.review_id in reviews else [],
     } for row in rows]
     incident_query = select(Incident).order_by(Incident.created_at.desc())
@@ -764,7 +752,7 @@ def violations_page(request: Request, status: str = Query("ACTIVE"), db: Session
         "source": incident_users.get(row.created_by),
         "resolver": incident_users.get(row.resolved_by),
         "composter": db.get(Composter, row.composter_id) if row.composter_id else None,
-        "photo_url": photo_url(row.photo_key) if row.photo_key else None,
+        "photo_url": photo_preview_url(row.photo_key) if row.photo_key else None,
         "annotations": [],
     } for row in incidents)
     cards.sort(key=lambda row: row["created_at"], reverse=True)
@@ -875,7 +863,7 @@ def violation_detail(request: Request, item_id: str, db: Session = Depends(get_d
             score=score,
             transactions=transactions,
             photo_key=photo_key,
-            photo_url_value=photo_url(photo_key) if photo_key else None,
+            photo_url_value=photo_preview_url(photo_key) if photo_key else None,
             annotations=annotations,
             created_by=created_by,
             resolved_by=resolved_by,
@@ -910,13 +898,9 @@ def resolve_violation_web(request: Request, violation_id: str, csrf_token: str =
 
 
 @router.get("/analytics")
-def analytics_page(request: Request, db: Session = Depends(get_db), actor: User = Depends(web_current_user)):
+def analytics_page(actor: User = Depends(web_current_user)):
     require_role(actor, Role.ADMIN)
-    reviewed = db.scalar(select(func.count(Review.id)).where(Review.status != ReviewStatus.PENDING)) or 0
-    approved = db.scalar(select(func.count(Review.id)).where(Review.status == ReviewStatus.APPROVED)) or 0
-    rejected = db.scalar(select(func.count(Review.id)).where(Review.status == ReviewStatus.REJECTED)) or 0
-    users = db.scalar(select(func.count(User.id)).where(User.role == Role.USER)) or 0
-    return templates.TemplateResponse(request, "analytics.html", page_context(request, actor, db, "analytics", reviewed=reviewed, approved=approved, rejected=rejected, approval_rate=round(approved / reviewed * 100, 1) if reviewed else 0, users=users))
+    return RedirectResponse(str(get_settings().analytics_monitoring_url), 303)
 
 
 @router.get("/flasher")

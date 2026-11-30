@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     ml_service_url: str = "http://ml-service:8001"
     ml_candidate_dir: Path | None = None
     ml_monitoring_url: AnyHttpUrl | None = None
+    analytics_monitoring_url: AnyHttpUrl = AnyHttpUrl("http://localhost:3000/d/compost-analytics")
     media_service_url: str = "http://media-service:8003"
     media_internal_token: str = "local-media-token-change-me"
     telemetry_service_url: str = "http://telemetry-service:8004"

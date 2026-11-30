@@ -205,6 +205,7 @@ services:
     tmpfs: [/tmp]
     command: ["uvicorn", "app.web_service:app", "--host", "0.0.0.0", "--port", "8000"]
     environment: &web-environment
+      ANALYTICS_MONITORING_URL: ${ANALYTICS_MONITORING_URL:-http://localhost:3000/d/compost-analytics}
       ENVIRONMENT: production
       PYTHONDONTWRITEBYTECODE: "1"
       AUTO_CREATE_SCHEMA: "false"

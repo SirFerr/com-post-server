@@ -4,14 +4,14 @@ from datetime import datetime, timezone
 
 import boto3
 from botocore.config import Config
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy import func, select, text
 
 from ..config import get_settings
 from ..database import SessionLocal
 from ..observability import metrics_text
-from ..models import ModelTrainingRun, OutboxEvent, WorkerHeartbeat
+from ..models import ModelTrainingRun, OutboxEvent, Review, ReviewStatus, Role, User, WorkerHeartbeat
 
 router = APIRouter()
 
@@ -65,12 +65,18 @@ def health_ready():
 
 
 @router.get("/metrics", response_class=PlainTextResponse)
-def metrics():
+def metrics(request: Request):
+    include_analytics = request.app.state.role in {"api", "combined"}
     with SessionLocal() as db:
         pending = db.scalar(select(func.count(OutboxEvent.id)).where(OutboxEvent.delivered_at.is_(None))) or 0
         statuses = db.execute(select(ModelTrainingRun.status, func.count(ModelTrainingRun.id)).group_by(ModelTrainingRun.status)).all()
         oldest_queued = db.scalar(select(func.min(ModelTrainingRun.created_at)).where(ModelTrainingRun.status == "QUEUED"))
         heartbeats = {row.name: row.last_seen_at for row in db.scalars(select(WorkerHeartbeat)).all()}
+        if include_analytics:
+            user_count = db.scalar(select(func.count(User.id)).where(User.role == Role.USER, User.deleted_at.is_(None))) or 0
+            review_counts = dict(db.execute(
+                select(Review.status, func.count(Review.id)).group_by(Review.status)
+            ).all())
     if oldest_queued and oldest_queued.tzinfo is None:
         oldest_queued = oldest_queued.replace(tzinfo=timezone.utc)
     queued_age = max(0, (datetime.now(timezone.utc) - oldest_queued).total_seconds()) if oldest_queued else 0
@@ -94,4 +100,13 @@ def metrics():
         if seen and seen.tzinfo is None:
             seen = seen.replace(tzinfo=timezone.utc)
         lines.append(f'compost_worker_last_seen_timestamp_seconds{{name="{name}"}} {seen.timestamp() if seen else 0}')
+    if include_analytics:
+        lines.extend([
+            "# HELP compost_registered_users Current registered user accounts",
+            "# TYPE compost_registered_users gauge",
+            f"compost_registered_users {user_count}",
+            "# HELP compost_review_count Current reviews by decision",
+            "# TYPE compost_review_count gauge",
+        ])
+        lines.extend(f'compost_review_count{{status="{status.value}"}} {review_counts.get(status, 0)}' for status in ReviewStatus)
     return metrics_text() + "\n".join(lines) + "\n"

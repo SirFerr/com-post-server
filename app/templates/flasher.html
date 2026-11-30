@@ -2,13 +2,12 @@
 {% block title %}Прошивка ESP{% endblock %}
 {% block content %}
 <header class="page-header">
-  <div><p class="eyebrow">ESP FLASHER</p><h1>Прошивка устройства</h1><p class="muted">Для обычной работы достаточно выбрать готовую прошивку и подключить ESP.</p></div>
+  <h1>Прошивка ESP</h1>
   <span id="serial-support" class="status warn">Проверка браузера</span>
 </header>
 
 <section class="panel flasher-connect">
   <div>
-    <p class="eyebrow">ШАГ 1</p>
     <h2>Подключите ESP</h2>
     <p id="chip-status" class="muted">Порт ещё не выбран</p>
     <p class="flash-boot-hint"><strong>BOOT:</strong> зажмите кнопку при подключении ESP и удерживайте, пока устройство не определится.</p>
@@ -17,7 +16,7 @@
 </section>
 
 <section class="panel simple-flash">
-  <div><p class="eyebrow">ПРОСТОЙ РЕЖИМ</p><h2>Выберите готовую прошивку</h2></div>
+  <h2>Выберите готовую прошивку</h2>
   <label>Прошивка из хранилища
     <select id="simple-firmware">
       <option value="">Выберите версию…</option>
@@ -58,7 +57,7 @@
 </details>
 
 <section class="panel firmware-storage-panel">
-  <div><p class="eyebrow">ХРАНИЛИЩЕ</p><h2>Добавить прошивку</h2><p class="muted">Загрузка доступна администратору и инженеру. После загрузки файл появится в простом режиме.</p></div>
+  <h2>Добавить прошивку</h2>
   <form method="post" action="/web/flasher/firmwares" enctype="multipart/form-data" class="firmware-upload">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <label>BIN-файл<input type="file" name="file" accept=".bin,application/octet-stream" required></label>

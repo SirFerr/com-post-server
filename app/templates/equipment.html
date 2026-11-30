@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Оборудование{% endblock %}
 {% block content %}
-<header class="page-header"><div><p class="eyebrow">ESP32 / BLE</p><h1>Оборудование</h1><p class="muted">Нажмите на карточку, чтобы открыть действия и историю</p></div></header>
+<header class="page-header"><h1>Оборудование</h1></header>
 <form class="search-row" method="get"><input name="q" value="{{ q }}" placeholder="Поиск по названию или Device ID"><button>Найти</button></form>
 <div class="filters">{% for key,label in [('ALL','Все'),('ACTIVE','Активные'),('DISABLED','Отключённые'),('FULL','Нужно освободить'),('LOW_BATTERY','Батарея ≤ 20%')] %}<a class="{{ 'active' if status == key }}" href="?status={{ key }}&q={{ q }}">{{ label }}</a>{% endfor %}</div>
 <section class="card-list">

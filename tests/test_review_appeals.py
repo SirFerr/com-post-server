@@ -32,6 +32,43 @@ def test_moderation_uses_demo_photo_previews_in_queue_history_and_details(client
     assert 'src="/web/storage/demo-preview/completed.jpg"' in client.get("/web/deposits/demo-completed").text
 
 
+def test_incidents_use_the_same_preview_as_moderation(client):
+    seed_review("demo-incident")
+    with SessionLocal() as db:
+        review = db.get(Review, "demo-incident")
+        review.photo_key = "deposits/demo-tuw/incident.jpg"
+        review.status = ReviewStatus.REJECTED
+        db.add(Violation(id="demo-violation", review_id=review.id, user_id="user-1", reason="CONTAMINATION"))
+        db.commit()
+    client.post("/web/login", data={"email": "moderator@example.com", "password": "Password1!"})
+    preview = 'src="/web/storage/demo-preview/incident.jpg"'
+    listing = client.get("/web/violations").text
+    details = client.get("/web/violations/demo-violation").text
+    assert preview in listing and preview in details
+    assert "Загрязнение" in listing and "<h1>Загрязнение</h1>" in details
+
+
+def test_analytics_redirects_admins_and_exports_review_counts(client, ml_client):
+    seed_review("analytics-pending")
+    seed_review("analytics-approved")
+    with SessionLocal() as db:
+        db.get(Review, "analytics-approved").status = ReviewStatus.APPROVED
+        db.commit()
+    metrics = client.get("/metrics").text
+    assert "compost_registered_users 1" in metrics
+    assert 'compost_review_count{status="PENDING"} 1' in metrics
+    assert 'compost_review_count{status="APPROVED"} 1' in metrics
+    assert 'compost_review_count{status="REJECTED"} 0' in metrics
+    assert "compost_registered_users" not in ml_client.get("/metrics").text
+
+    client.post("/web/login", data={"email": "moderator@example.com", "password": "Password1!"})
+    assert client.get("/web/analytics", follow_redirects=False).status_code == 403
+    client.post("/web/login", data={"email": "admin@example.com", "password": "Password1!"})
+    response = client.get("/web/analytics", follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == "http://localhost:3000/d/compost-analytics"
+
+
 def test_deciding_without_applied_boxes_preserves_existing_annotations(client):
     seed_review("pending-draft")
     box = {"x": 0.12, "y": 0.25, "width": 0.25, "height": 0.25, "label": "contamination"}

@@ -17,10 +17,11 @@ from .models import (
     MLDatasetSampleArchive, MLReviewAnnotation, ModelTrainingRun, Review, ReviewStatus, Role, User,
 )
 from .security import verify_password, web_current_user
-from .services import audit, photo_url, store_photo
+from .services import audit, store_photo
 from .web import templates
 from .web_support.security import csrf, require_role, web_csrf_token
 from .web_support.storage import normalized_annotations
+from .web_support.photos import photo_preview_url
 
 router = APIRouter(prefix="/web", include_in_schema=False)
 
@@ -92,7 +93,7 @@ def create_dataset_page(request: Request, db: Session = Depends(get_db), actor: 
         source_key = f"manual:{sample.id}"
         rows.append({
             "id": source_key,
-            "photo_url": photo_url(sample.photo_key),
+            "photo_url": photo_preview_url(sample.photo_key),
             "label": sample.label,
             "annotations": normalized_annotations(sample.annotations),
             "source_type": "manual",
@@ -117,7 +118,7 @@ def create_dataset_page(request: Request, db: Session = Depends(get_db), actor: 
         rejected = review.status == ReviewStatus.REJECTED
         rows.append({
             "id": source_key,
-            "photo_url": photo_url(review.photo_key),
+            "photo_url": photo_preview_url(review.photo_key),
             "label": "CONTAMINATION" if rejected else "CLEAN",
             "annotations": normalized_annotations(corrected if rejected and corrected is not None else review.annotations),
             "editable_review_id": review.id if rejected and source_key not in archived_ids else None,

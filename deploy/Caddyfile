@@ -11,8 +11,10 @@
 		Permissions-Policy "camera=(self), geolocation=(self)"
 		-Server
 	}
-	@internalMetrics path /metrics
-	respond @internalMetrics 404
+	@internalMetrics path /metrics /metrics/
+	handle @internalMetrics {
+		respond 404
+	}
 	@web path / /web /web/* /static/*
 	handle @web {
 		reverse_proxy web:8000

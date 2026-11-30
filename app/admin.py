@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
+from .config import get_settings
 from .database import get_db
 from .domain.scores import locked_score
 from .domain.incidents import audit_incident_resolved, set_full_state_from_incident, sync_full_state_after_incident_change
@@ -471,8 +472,10 @@ def composters(limit: int = Query(100, ge=1, le=200), offset: int = Query(0, ge=
 
 @router.post("/composters")
 def create_composter(data: ComposterCreate, db: Session = Depends(get_db), actor: User = Depends(require_roles(Role.ADMIN, Role.ENGINEER))):
-    existing = db.scalar(select(Composter).where(Composter.device_id == data.device_id))
+    existing = db.scalar(select(Composter).where(Composter.device_id == data.device_id).with_for_update())
     if existing:
+        if existing.is_available:
+            raise HTTPException(409, "Disable the composter before resuming provisioning")
         existing.name = data.name
         existing.latitude = data.latitude
         existing.longitude = data.longitude
@@ -564,8 +567,29 @@ def delete_composter(composter_id: str, data: PasswordConfirmation, db: Session 
     return {"status": "deleted"}
 
 
+@router.post("/composters/{composter_id}/rotate-device-secret", status_code=204)
+def rotate_device_secret(
+    composter_id: str,
+    data: PasswordConfirmation,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(Role.ADMIN)),
+):
+    confirm_password(actor, data.current_password)
+    composter = db.scalar(select(Composter).where(Composter.id == composter_id).with_for_update())
+    if not composter:
+        raise HTTPException(404, "Composter not found")
+    if composter.is_available:
+        raise HTTPException(409, "Disable the composter before rotating its key")
+    composter.secret = secrets.token_hex(32)
+    audit(db, actor, "composter", composter.id, "DEVICE_SECRET_ROTATED")
+    db.commit()
+
+
 @router.post("/composters/{composter_id}/debug-command")
-def debug_command(composter_id: str, data: DebugCommandRequest, db: Session = Depends(get_db), actor: User = Depends(require_roles(Role.ADMIN, Role.MODERATOR, Role.ENGINEER))):
+def debug_command(composter_id: str, data: DebugCommandRequest, db: Session = Depends(get_db), actor: User = Depends(require_roles(Role.ADMIN, Role.ENGINEER))):
+    settings = get_settings()
+    if settings.environment.strip().lower() != "development" or not settings.enable_lock_diagnostics:
+        raise HTTPException(403, "Lock diagnostics are disabled")
     action = data.action.upper()
     if action not in {"OPEN", "CLOSE"}:
         raise HTTPException(422, "Only OPEN and CLOSE diagnostics are supported")

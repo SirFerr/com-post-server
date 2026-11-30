@@ -13,6 +13,7 @@ TITLES = {
     "ML_MODEL_DEPLOYED": "Модель развёрнута", "FIRMWARE_UPLOADED": "Прошивка добавлена",
     "FIRMWARE_DELETED": "Прошивка удалена", "WEB_FLASH_COMPLETED": "Прошивка ESP завершена",
     "WEB_FLASH_FAILED": "Прошивка ESP завершилась ошибкой", "DEBUG_OPEN_REQUESTED": "Запрошено открытие замка в отладке",
+    "DEVICE_SECRET_ROTATED": "Обновлён ключ устройства",
     "DEBUG_CLOSE_REQUESTED": "Запрошено закрытие замка в отладке", "OPEN_REQUESTED": "Запрошено открытие замка",
     "CLOSE_REQUESTED": "Запрошено закрытие замка", "PROVISIONING_RESUMED": "Настройка компостера продолжена",
     "PROVISIONING_COMPLETED": "Настройка компостера завершена", "TELEMETRY_RECORDED": "Телеметрия записана",

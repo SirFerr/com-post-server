@@ -3,6 +3,7 @@ import json
 import hashlib
 import hmac
 import jwt
+import pytest
 from botocore.exceptions import EndpointConnectionError
 from sqlalchemy import select
 
@@ -458,7 +459,34 @@ def test_admin_dashboard_and_user_blocking(client):
         assert db.get(User, "user-1").ban_reason == "manual test"
 
 
-def test_staff_debug_command_is_signed_and_can_be_acknowledged(client):
+@pytest.fixture
+def enable_local_lock_diagnostics(monkeypatch):
+    monkeypatch.setattr(get_settings(), "environment", "development")
+    monkeypatch.setattr(get_settings(), "enable_lock_diagnostics", True)
+
+
+@pytest.mark.parametrize("action", ["OPEN", "CLOSE"])
+def test_staff_cannot_run_lock_diagnostics_in_production(client, monkeypatch, enable_local_lock_diagnostics, action):
+    monkeypatch.setattr(get_settings(), "environment", "production")
+    engineer = auth(token(client, "engineer@example.com"))
+    response = client.post("/admin/composters/composter-1/debug-command", json={"action": action}, headers=engineer)
+    assert response.status_code == 403
+
+
+def test_moderator_cannot_run_local_lock_diagnostics(client, enable_local_lock_diagnostics):
+    moderator = auth(token(client, "moderator@example.com"))
+    response = client.post("/admin/composters/composter-1/debug-command", json={"action": "OPEN"}, headers=moderator)
+    assert response.status_code == 403
+
+
+def test_diagnostics_require_explicit_local_opt_in(client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "enable_lock_diagnostics", False)
+    engineer = auth(token(client, "engineer@example.com"))
+    response = client.post("/admin/composters/composter-1/debug-command", json={"action": "OPEN"}, headers=engineer)
+    assert response.status_code == 403
+
+
+def test_staff_debug_command_is_signed_and_can_be_acknowledged(client, enable_local_lock_diagnostics):
     headers = auth(token(client, "engineer@example.com"))
     response = client.post("/admin/composters/composter-1/debug-command", json={"action": "OPEN"}, headers=headers)
     assert response.status_code == 200
@@ -471,7 +499,7 @@ def test_staff_debug_command_is_signed_and_can_be_acknowledged(client):
         assert db.get(AccessSession, body["session_id"]).status == SessionStatus.CLOSED
 
 
-def test_unfinished_staff_diagnostic_does_not_block_regular_user(client):
+def test_unfinished_staff_diagnostic_does_not_block_regular_user(client, enable_local_lock_diagnostics):
     engineer = auth(token(client, "engineer@example.com"))
     diagnostic = client.post("/admin/composters/composter-1/debug-command", json={"action": "OPEN"}, headers=engineer)
     assert diagnostic.status_code == 200
@@ -679,15 +707,42 @@ def test_composter_onboarding_resume_is_idempotent(client):
     headers = auth(token(client, "engineer@example.com"))
     payload = {"name": "BLE device", "device_id": "composter_resume", "latitude": 55.75, "longitude": 37.61, "is_available": False}
     first = client.post("/admin/composters", json=payload, headers=headers)
-    activated = client.post(f"/admin/composters/{first.json()['id']}/activate-provisioned", headers=headers)
     second = client.post("/admin/composters", json={**payload, "name": "Updated point"}, headers=headers)
     assert first.status_code == 200
-    assert activated.status_code == 200
     assert second.status_code == 200
     assert second.json()["id"] == first.json()["id"]
     assert second.json()["device_secret"] == first.json()["device_secret"]
+    activated = client.post(f"/admin/composters/{first.json()['id']}/activate-provisioned", headers=headers)
+    assert activated.status_code == 200
+    rejected = client.post("/admin/composters", json={**payload, "name": "Unwanted update"}, headers=headers)
+    assert rejected.status_code == 409
+    assert "device_secret" not in rejected.json()
     equipment = client.get("/admin/composters", headers=headers).json()
-    assert next(row for row in equipment if row["id"] == first.json()["id"])["is_available"] is True
+    active = next(row for row in equipment if row["id"] == first.json()["id"])
+    assert active["is_available"] is True
+    assert active["name"] == "Updated point"
+
+
+def test_device_key_rotation_requires_disabled_composter_and_admin_password(client):
+    admin_headers = auth(token(client, "admin@example.com"))
+    engineer = auth(token(client, "engineer@example.com"))
+    path = "/admin/composters/composter-1/rotate-device-secret"
+    password = {"current_password": "Password1!"}
+    assert client.post(path, json=password, headers=engineer).status_code == 403
+    assert client.post(path, json=password, headers=admin_headers).status_code == 409
+    with SessionLocal() as db:
+        composter = db.get(Composter, "composter-1")
+        old_key = composter.secret
+        composter.is_available = False
+        db.commit()
+    assert client.post(path, json={"current_password": "incorrect"}, headers=admin_headers).status_code == 403
+    rotated = client.post(path, json=password, headers=admin_headers)
+    assert rotated.status_code == 204
+    assert rotated.content == b""
+    with SessionLocal() as db:
+        new_key = db.get(Composter, "composter-1").secret
+        assert new_key != old_key
+        assert len(new_key) == 64
 
 
 def test_android_user_api_blocks_role_changes_and_records_block_changes(client):

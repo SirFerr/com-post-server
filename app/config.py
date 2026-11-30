@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -23,6 +24,7 @@ class Settings(BaseSettings):
     firmware_s3_secret_key: str = "firmware-local-secret"
     firmware_s3_bucket: str = "compost-firmware"
     ml_service_url: str = "http://ml-service:8001"
+    ml_candidate_dir: Path | None = None
     media_service_url: str = "http://media-service:8003"
     media_internal_token: str = "local-media-token-change-me"
     telemetry_service_url: str = "http://telemetry-service:8004"

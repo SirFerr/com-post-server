@@ -1,5 +1,6 @@
 import io
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import PlainTextResponse
@@ -12,7 +13,14 @@ from ml_runtime.storage import read_photo
 from app.config import get_settings
 from app.observability import ObservabilityMiddleware, metrics_text
 
-app = FastAPI(title="ComPost contamination detector")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if get_settings().ml_candidate_dir is not None:
+        registry.refresh()
+    yield
+
+
+app = FastAPI(title="ComPost contamination detector", lifespan=lifespan)
 app.add_middleware(ObservabilityMiddleware)
 
 
@@ -28,10 +36,12 @@ class AnalyzeRequest(BaseModel):
 @app.get("/health")
 def health():
     registry.refresh()
+    active = registry.active
     return {
         "status": "ok",
-        "model": registry.model_name,
-        "trained_model_active": registry.active is not None,
+        "model": active.name if active is not None else registry.model_name,
+        "trained_model_active": active is not None,
+        "experimental": active is not None and active.candidate_report is not None,
     }
 
 

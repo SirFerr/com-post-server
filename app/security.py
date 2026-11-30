@@ -18,6 +18,13 @@ from .database import get_db
 from .models import AuthSession, Composter, Role, User
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
+ML_WEB_AUDIENCE = "compost-ml-console"
+
+
+def web_session_cookies(request: Request) -> tuple[str, str]:
+    if request.app.state.ml_console:
+        return "compost_ml_session", "compost_ml_csrf"
+    return "compost_session", "compost_csrf"
 
 
 def hash_password(password: str) -> str:
@@ -35,7 +42,9 @@ def verify_password(password: str, encoded: str) -> bool:
         return False
 
 
-def create_token(user: User, session_id: str | None = None, *, ttl_minutes: int | None = None) -> str:
+def create_token(
+    user: User, session_id: str | None = None, *, ttl_minutes: int | None = None, audience: str | None = None,
+) -> str:
     settings = get_settings()
     now = datetime.now(timezone.utc)
     token_ttl_minutes = settings.jwt_ttl_minutes if ttl_minutes is None else ttl_minutes
@@ -48,6 +57,8 @@ def create_token(user: User, session_id: str | None = None, *, ttl_minutes: int 
     }
     if session_id:
         payload["sid"] = session_id
+    if audience:
+        payload["aud"] = audience
     return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
 
 
@@ -65,25 +76,25 @@ def create_auth_session(user: User, db: Session, device_name: str) -> tuple[str,
     return create_token(user, session.id), raw_refresh
 
 
-def create_web_session(user: User, db: Session) -> str:
+def create_web_session(user: User, db: Session, *, audience: str | None = None) -> str:
     settings = get_settings()
     now = datetime.now(timezone.utc)
     session = AuthSession(
         user_id=user.id,
         refresh_token_hash=hashlib.sha256(secrets.token_bytes(48)).hexdigest(),
-        device_name="Web console",
+        device_name="ML console" if audience == ML_WEB_AUDIENCE else "Web console",
         expires_at=now + timedelta(days=settings.web_session_ttl_days),
     )
     db.add(session)
     db.commit()
-    return create_token(user, session.id, ttl_minutes=settings.web_session_ttl_days * 24 * 60)
+    return create_token(user, session.id, ttl_minutes=settings.web_session_ttl_days * 24 * 60, audience=audience)
 
 
-def revoke_web_session(token: str | None, db: Session) -> None:
+def revoke_web_session(token: str | None, db: Session, *, audience: str | None = None) -> None:
     if not token:
         return
     try:
-        payload = jwt.decode(token, get_settings().jwt_secret, algorithms=["HS256"])
+        payload = jwt.decode(token, get_settings().jwt_secret, algorithms=["HS256"], audience=audience)
     except jwt.PyJWTError:
         return
     session = db.get(AuthSession, payload.get("sid")) if payload.get("sid") else None
@@ -118,9 +129,9 @@ def rotate_refresh_token(raw_refresh: str, db: Session) -> tuple[User, str, str]
     return user, create_token(user, session.id), replacement
 
 
-def user_from_token(token: str, db: Session) -> User:
+def user_from_token(token: str, db: Session, *, audience: str | None = None) -> User:
     try:
-        payload = jwt.decode(token, get_settings().jwt_secret, algorithms=["HS256"])
+        payload = jwt.decode(token, get_settings().jwt_secret, algorithms=["HS256"], audience=audience)
         user_id = payload["sub"]
     except jwt.ExpiredSignatureError:
         raise HTTPException(401, "Access token expired") from None
@@ -150,10 +161,14 @@ def current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_
 
 
 def web_current_user(request: Request, db: Session = Depends(get_db)) -> User:
-    token = request.cookies.get("compost_session")
+    session_cookie, _ = web_session_cookies(request)
+    token = request.cookies.get(session_cookie)
     if not token:
         raise HTTPException(401, "Authentication required")
-    user = user_from_token(token, db)
+    ml_console = request.app.state.ml_console
+    user = user_from_token(token, db, audience=ML_WEB_AUDIENCE if ml_console else None)
+    if ml_console and user.role != Role.ADMIN:
+        raise HTTPException(403, "Administrator account required")
     if user.role == Role.USER:
         raise HTTPException(403, "Staff account required")
     if user.is_blocked:

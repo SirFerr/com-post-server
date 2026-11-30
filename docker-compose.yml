@@ -87,7 +87,7 @@ services:
   web:
     build: .
     command: ["uvicorn", "app.web_service:app", "--host", "0.0.0.0", "--port", "8000"]
-    environment:
+    environment: &web-environment
       DATABASE_URL: postgresql+psycopg://compost:compost-local@postgres:5432/compost
       JWT_SECRET: local-compose-secret-change-in-production
       S3_PUBLIC_ENDPOINT: http://192.168.1.212:9000
@@ -103,6 +103,13 @@ services:
       interval: 10s
       timeout: 3s
       retries: 10
+  ml-console:
+    build: .
+    command: ["uvicorn", "app.ml_web_service:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment: *web-environment
+    ports: ["127.0.0.1:8300:8000"]
+    depends_on:
+      api: {condition: service_healthy}
   gateway:
     image: caddy:2
     ports: ["8000:8000"]

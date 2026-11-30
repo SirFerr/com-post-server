@@ -7,7 +7,7 @@ import pytest
 from botocore.exceptions import EndpointConnectionError
 from sqlalchemy import select
 
-from app import web
+from app import web, web_ml
 from app.api import storage as storage_api
 from app.config import get_settings
 from app.database import SessionLocal
@@ -66,24 +66,47 @@ def incident_proof(client, headers):
     }
 
 
-def test_web_ml_manual_upload_adds_trainable_sample(client, monkeypatch):
-    monkeypatch.setattr(web, "store_photo", lambda file: f"ml/manual/{file.filename}")
-    login = client.post("/web/login", data={"email": "admin@example.com", "password": "Password1!"}, follow_redirects=False)
+def test_ml_routes_and_sessions_are_isolated(client, ml_client):
+    admin = {"email": "admin@example.com", "password": "Password1!"}
+    assert ml_client.get("/web/ml", follow_redirects=False).status_code == 303
+    assert ml_client.post("/web/login", data={**admin, "email": "engineer@example.com"}).status_code == 401
+    assert client.post("/web/login", data=admin, follow_redirects=False).status_code == 303
+    assert client.get("/web/ml").status_code == 404
+    assert client.post("/web/ml/train").status_code == 404
+    assert "/web/ml" not in client.get("/web/dashboard").text
+    ml_client.cookies.set("compost_ml_session", client.cookies["compost_session"])
+    assert ml_client.get("/web/ml", follow_redirects=False).status_code == 303
+    ml_client.cookies.clear()
+    assert ml_client.post("/web/login", data=admin, follow_redirects=False).headers["location"] == "/web/ml"
+    assert ml_client.get("/web/dashboard").status_code == 404
+    assert ml_client.post("/web/ml/train", data={"dataset_version": 1, "csrf_token": "invalid"}).status_code == 403
+    client.cookies.clear()
+    client.cookies.set("compost_session", ml_client.cookies["compost_ml_session"])
+    assert client.get("/web/dashboard", follow_redirects=False).status_code == 303
+    assert ml_client.post(
+        "/web/logout", data={"csrf_token": ml_client.cookies["compost_ml_csrf"]}, follow_redirects=False,
+    ).status_code == 303
+    assert ml_client.get("/web/ml", follow_redirects=False).status_code == 303
+
+
+def test_web_ml_manual_upload_adds_trainable_sample(ml_client, monkeypatch):
+    monkeypatch.setattr(web_ml, "store_photo", lambda file: f"ml/manual/{file.filename}")
+    login = ml_client.post("/web/login", data={"email": "admin@example.com", "password": "Password1!"}, follow_redirects=False)
     assert login.status_code == 303
-    page = client.get("/web/ml")
+    page = ml_client.get("/web/ml")
     assert page.status_code == 200
     assert 'href="/web/ml/dataset-create"' in page.text
     assert "ЕЖЕНЕДЕЛЬНЫЙ ЦИКЛ" not in page.text
     assert "ГОТОВНОСТЬ ДАННЫХ" not in page.text
-    create_page = client.get("/web/ml/dataset-create")
+    create_page = ml_client.get("/web/ml/dataset-create")
     assert create_page.status_code == 200
     assert 'action="/web/ml/samples"' in create_page.text
     assert 'id="ml-annotator"' in create_page.text
     assert 'data-ml-filter="unused"' in create_page.text
     boxes = [{"x": 0.1, "y": 0.2, "width": 0.3, "height": 0.4, "label": "contamination"}]
-    upload = client.post(
+    upload = ml_client.post(
         "/web/ml/samples",
-        data={"label": "CONTAMINATION", "annotations": json.dumps(boxes), "source_group": "yard-a", "csrf_token": client.cookies.get("compost_csrf")},
+        data={"label": "CONTAMINATION", "annotations": json.dumps(boxes), "source_group": "yard-a", "csrf_token": ml_client.cookies.get("compost_ml_csrf")},
         files={"file": ("sample.jpg", b"sample-image", "image/jpeg")},
         follow_redirects=False,
     )
@@ -100,9 +123,9 @@ def test_web_ml_manual_upload_adds_trainable_sample(client, monkeypatch):
         assert manifest["samples"][0]["source"] == "manual"
         assert manifest["samples"][0]["boxes"] == boxes
 
-    freeze = client.post(
+    freeze = ml_client.post(
         "/web/ml/datasets",
-        data={"sample_ids": sample_id, "csrf_token": client.cookies.get("compost_csrf")},
+        data={"sample_ids": sample_id, "csrf_token": ml_client.cookies.get("compost_ml_csrf")},
         follow_redirects=False,
     )
     assert freeze.status_code == 303
@@ -110,18 +133,18 @@ def test_web_ml_manual_upload_adds_trainable_sample(client, monkeypatch):
         frozen = json.loads(db.scalars(select(DatasetVersion)).one().manifest)
         assert [row["review_id"] for row in frozen["samples"]] == [f"manual:{sample_id}"]
 
-    archive = client.post(
+    archive = ml_client.post(
         "/web/ml/samples/archive",
-        data={"sample_ids": sample_id, "action": "archive", "csrf_token": client.cookies.get("compost_csrf")},
+        data={"sample_ids": sample_id, "action": "archive", "csrf_token": ml_client.cookies.get("compost_ml_csrf")},
         follow_redirects=False,
     )
     assert archive.status_code == 303
     with SessionLocal() as db:
         assert build_dataset_manifest(db)["samples"] == []
 
-    restore = client.post(
+    restore = ml_client.post(
         "/web/ml/samples/archive",
-        data={"sample_ids": sample_id, "action": "restore", "csrf_token": client.cookies.get("compost_csrf")},
+        data={"sample_ids": sample_id, "action": "restore", "csrf_token": ml_client.cookies.get("compost_ml_csrf")},
         follow_redirects=False,
     )
     assert restore.status_code == 303
@@ -129,8 +152,8 @@ def test_web_ml_manual_upload_adds_trainable_sample(client, monkeypatch):
         assert [row["review_id"] for row in build_dataset_manifest(db)["samples"]] == [f"manual:{sample_id}"]
 
 
-def test_ml_dataset_page_and_manifest_include_reviewed_photos(client):
-    assert client.post("/web/login", data={"email": "admin@example.com", "password": "Password1!"}, follow_redirects=False).status_code == 303
+def test_ml_dataset_page_and_manifest_include_reviewed_photos(ml_client):
+    assert ml_client.post("/web/login", data={"email": "admin@example.com", "password": "Password1!"}, follow_redirects=False).status_code == 303
     with SessionLocal() as db:
         session = AccessSession(id="reviewed-ml-session", user_id="user-1", composter_id="composter-1")
         pending_session = AccessSession(id="pending-ml-session", user_id="user-1", composter_id="composter-1")
@@ -144,7 +167,7 @@ def test_ml_dataset_page_and_manifest_include_reviewed_photos(client):
     assert [sample["photo_key"] for sample in manifest["samples"]] == ["reviews/contamination.jpg"]
     assert manifest["samples"][0]["source"] == "moderation"
     assert manifest["samples"][0]["user_id"] is None
-    page = client.get("/web/ml/dataset-create")
+    page = ml_client.get("/web/ml/dataset-create")
     assert page.status_code == 200
     assert "После модерации" in page.text
     assert 'value="review:reviewed-ml-review"' in page.text
@@ -155,9 +178,9 @@ def test_ml_dataset_page_and_manifest_include_reviewed_photos(client):
     assert "Есть разметка" in page.text
     assert "Без разметки" in page.text
 
-    archived = client.post(
+    archived = ml_client.post(
         "/web/ml/samples/archive",
-        data={"sample_ids": "review:reviewed-ml-review", "action": "archive", "csrf_token": client.cookies.get("compost_csrf")},
+        data={"sample_ids": "review:reviewed-ml-review", "action": "archive", "csrf_token": ml_client.cookies.get("compost_ml_csrf")},
         follow_redirects=False,
     )
     assert archived.status_code == 303

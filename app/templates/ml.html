@@ -1,91 +1,121 @@
-{% extends "base.html" %}
-{% block title %}ML-контур{% endblock %}
+{% extends "ml_base.html" %}
+{% block title %}Управление ML{% endblock %}
 {% block content %}
-<header class="page-header">
-  <div>
-    <p class="eyebrow">MACHINE LEARNING</p>
-    <h1>Детектор загрязнений</h1>
-    <p class="muted">Управление версиями датасета, обучением и публикацией модели.</p>
-  </div>
-  <div class="page-actions">
-    <a class="button-link" href="/web/ml/dataset-create">Создать датасет</a>
-    <span class="status {{ 'ok' if service_status.status == 'ok' else 'off' }}">{{ 'Обученная модель' if service_status.trained_model_active else 'Эвристика v1' }}</span>
-  </div>
-</header>
+{% set online = service_status.status == 'ok' %}
+{% set experimental = online and service_status.experimental %}
+{% set run_labels = {
+  'QUEUED': 'В очереди', 'RUNNING': 'Обучается', 'PASSED': 'Завершён',
+  'FAILED': 'Ошибка', 'REJECTED': 'Отклонён', 'DEPLOYED': 'Опубликован'
+} %}
+<div class="ml-workspace">
+  <header class="page-header">
+    <h1>Управление ML</h1>
+  </header>
 
-<section class="stats ml-stats">
-  <article><small>Доступно для датасета</small><strong>{{ reviewed }}</strong><span>всего фото</span></article>
-  <article><small>Чистый компост</small><strong>{{ approved }}</strong><span>отрицательные примеры</span></article>
-  <article><small>Загрязнение</small><strong>{{ contaminated }}</strong><span>положительные примеры</span></article>
-  <article><small>С прямоугольниками</small><strong>{{ annotated }}</strong><span>для детектора</span></article>
-</section>
+  <div class="ml-overview">
+    <section class="panel ml-active" aria-labelledby="ml-active-title">
+      <div class="ml-card-title">
+        <h2 id="ml-active-title">Активная модель</h2>
+        <span class="status {{ 'ok' if online else 'off' }}">
+          {{ 'Сервис работает' if online else 'Сервис недоступен' }}
+        </span>
+      </div>
+      {% if online %}
+      <strong class="ml-model-name">{{ service_status.model }}</strong>
+      <p>{{ 'Экспериментальная модель' if experimental else 'Обученная модель' if service_status.trained_model_active else 'Проверка по цвету' }}</p>
+      {% else %}
+      <p>Статус модели появится после восстановления связи с сервисом.</p>
+      {% endif %}
+    </section>
 
-<section class="panel ml-control">
-  <div>
-    <p class="eyebrow">MODEL CONTROL</p>
-    <h2>Обучение и публикация</h2>
-    {% if deployed %}
-    <p class="muted">Активна модель запуска {{ deployed.id[:8] }} на v{{ deployed.dataset_version }} — {{ deployed.deployed_at }}</p>
+    <section class="panel ml-train" aria-labelledby="ml-training-title">
+      <h2 id="ml-training-title">Обучение</h2>
+      {% if trainable_versions %}
+      <form method="post" action="/web/ml/train" class="ml-training-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label>Версия датасета
+          <select name="dataset_version">
+            {% for item in trainable_versions %}
+            <option value="{{ item.version.version }}">v{{ item.version.version }} · {{ item.version.sample_count }} фото</option>
+            {% endfor %}
+          </select>
+        </label>
+        {% if runs and runs[0].status in ['QUEUED', 'RUNNING'] %}
+        <button disabled>Обучение уже запущено</button>
+        {% else %}
+        <button>Запустить обучение</button>
+        {% endif %}
+      </form>
+      {% elif latest_version %}
+      {% set checks = latest_version_readiness.checks %}
+      <p>Добавьте фото, разметку и источники в следующую версию датасета.</p>
+      <dl class="ml-readiness">
+        <div><dt>Фото</dt><dd>{{ checks.samples.actual }} / {{ checks.samples.minimum }}</dd></div>
+        <div><dt>Размеченные загрязнения</dt><dd>{{ checks.contamination_boxes.actual }} / {{ checks.contamination_boxes.minimum }}</dd></div>
+        <div><dt>Источники</dt><dd>{{ checks.sources.actual }} / {{ checks.sources.minimum }}</dd></div>
+      </dl>
+      {% else %}
+      <p>Создайте версию датасета, чтобы запустить обучение.</p>
+      {% endif %}
+    </section>
+  </div>
+
+  <section class="panel ml-data" aria-labelledby="ml-data-title">
+    <div class="ml-card-title">
+      <h2 id="ml-data-title">Датасеты</h2>
+      <a class="button-link" href="/web/ml/dataset-create">Создать версию</a>
+    </div>
+    <dl class="ml-data-counts">
+      <div><dt>Доступно фото</dt><dd>{{ reviewed }}</dd></div>
+      <div><dt>Чистый компост</dt><dd>{{ approved }}</dd></div>
+      <div><dt>С загрязнением</dt><dd>{{ contaminated }}</dd></div>
+      <div><dt>С разметкой</dt><dd>{{ annotated }}</dd></div>
+    </dl>
+    {% if versions %}
+    <ul class="ml-records">
+      {% for version in versions %}
+      <li>
+        <div><strong>v{{ version.version }}</strong><small>{{ version.created_at.strftime('%d.%m.%Y %H:%M') }}</small></div>
+        <span>{{ version.sample_count }} фото</span>
+        <span>{{ version.annotated_count }} с разметкой</span>
+        <a href="/web/ml/datasets/{{ version.version }}.json" aria-label="Скачать JSON версии {{ version.version }}">Скачать JSON</a>
+      </li>
+      {% endfor %}
+    </ul>
     {% else %}
-    <p class="muted">Обученная модель ещё не опубликована. Сервис использует прозрачную временную эвристику.</p>
+    <p class="ml-empty">Сохранённые версии датасета появятся здесь.</p>
     {% endif %}
-  </div>
-  {% if trainable_versions %}
-  <form method="post" action="/web/ml/train" class="ml-training-form">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <label>Версия датасета
-      <select name="dataset_version">
-        {% for item in trainable_versions %}<option value="{{ item.version.version }}">v{{ item.version.version }} — {{ item.version.sample_count }} фото</option>{% endfor %}
-      </select>
-    </label>
-    <button {% if runs and runs[0].status in ['QUEUED','RUNNING'] %}disabled title="Обучение уже запущено"{% endif %}>Запустить обучение</button>
-  </form>
-  {% elif latest_version %}
-  <div class="ml-training-unavailable">
-    <a class="button-link" href="/web/ml/dataset-create">Дополнить данные</a>
-    <small>Для обучения нужно минимум {{ latest_version_readiness.checks.samples.minimum }} фото, {{ latest_version_readiness.checks.contamination_boxes.minimum }} размеченных загрязнения и {{ latest_version_readiness.checks.sources.minimum }} источника. В v{{ latest_version.version }}: {{ latest_version_readiness.checks.samples.actual }}, {{ latest_version_readiness.checks.contamination_boxes.actual }} и {{ latest_version_readiness.checks.sources.actual }}.</small>
-  </div>
-  {% else %}
-  <a class="button-link" href="/web/ml/dataset-create">Создать первый датасет</a>
-  {% endif %}
-</section>
+  </section>
 
-<section class="panel">
-  <div class="section-heading">
-    <div><p class="eyebrow">DATASET REGISTRY</p><h2>Зафиксированные версии</h2></div>
-    {% if versions %}<span class="status ok">v{{ versions[0].version }}</span>{% endif %}
-  </div>
-  <div class="dataset-list">
-    {% for version in versions %}
-    <article>
-      <div><strong>v{{ version.version }}</strong><small>{{ version.created_at }}</small></div>
-      <span>{{ version.sample_count }} фото</span>
-      <span>{{ version.annotated_count }} с разметкой</span>
-      <a href="/web/ml/datasets/{{ version.version }}.json">JSON ↓</a>
-    </article>
+  <section class="panel ml-history" aria-labelledby="ml-history-title">
+    <h2 id="ml-history-title">История обучения</h2>
+    {% if runs %}
+    <ul class="ml-records">
+      {% for run in runs %}
+      <li>
+        <div><strong>{{ run.id[:8] }}</strong><small>{{ run.created_at.strftime('%d.%m.%Y %H:%M') }}</small></div>
+        <span>Датасет v{{ run.dataset_version }}</span>
+        <span class="status {{ 'ok' if run.status in ['PASSED', 'DEPLOYED'] else 'off' if run.status in ['FAILED', 'REJECTED'] else 'warn' }}">
+          {{ run_labels.get(run.status, run.status) }}
+        </span>
+        {% if online and service_status.model == 'trained-' ~ run.id %}
+        <small>Активен на сервере</small>
+        {% elif run.id in publishable_run_ids %}
+        <form method="post" action="/web/ml/runs/{{ run.id }}/deploy">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button>{{ 'Опубликовать в хранилище' if experimental else 'Опубликовать снова' if run.deployed_at else 'Опубликовать' }}</button>
+        </form>
+        {% elif run.deployed_at %}
+        <small>Опубликован {{ run.deployed_at.strftime('%d.%m.%Y %H:%M') }}</small>
+        {% elif run.error %}
+        <details><summary>Подробнее</summary><small>{{ run.error }}</small></details>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
     {% else %}
-    <p class="muted">Версий пока нет.</p>
-    {% endfor %}
-  </div>
-</section>
-
-<section class="panel">
-  <div class="section-heading">
-    <div><p class="eyebrow">TRAINING RUNS</p><h2>История обучения</h2></div>
-  </div>
-  <div class="dataset-list training-list">
-    {% for run in runs %}
-    <article>
-      <div><strong>{{ run.id[:8] }}</strong><small>v{{ run.dataset_version }} — {{ run.created_at }}</small></div>
-      <span class="status {{ 'ok' if run.status == 'PASSED' else 'off' if run.status in ['FAILED','REJECTED'] else 'warn' }}">{{ run.status }}</span>
-      <span>{% if run.completed_at %}{{ run.completed_at }}{% else %}ожидание{% endif %}</span>
-      {% if run.status == 'PASSED' %}
-      <form method="post" action="/web/ml/runs/{{ run.id }}/deploy"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button>Опубликовать</button></form>
-      {% elif run.error %}<small title="{{ run.error }}">Ошибка</small>{% else %}<span>—</span>{% endif %}
-    </article>
-    {% else %}
-    <p class="muted">Запусков обучения пока нет.</p>
-    {% endfor %}
-  </div>
-</section>
+    <p class="ml-empty">Запусков обучения пока нет.</p>
+    {% endif %}
+  </section>
+</div>
 {% endblock %}

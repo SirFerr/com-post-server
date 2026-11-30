@@ -1,0 +1,11 @@
+services:
+  ml-service:
+    environment:
+      ML_CANDIDATE_DIR: /opt/compost/ml-candidate
+    volumes:
+      - type: bind
+        source: ${ML_CANDIDATE_PATH:?Set ML_CANDIDATE_PATH to the extracted model bundle directory}
+        target: /opt/compost/ml-candidate
+        read_only: true
+        bind:
+          create_host_path: false

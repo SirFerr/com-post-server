@@ -10,6 +10,7 @@ from app.api import composters
 from app.domain import storage
 from app.database import Base, SessionLocal, engine
 from app.main import app
+from app.ml_web_service import app as ml_web_app
 from app.models import Composter, Role, User
 from app.rate_limit import RateLimitMiddleware
 from app.security import hash_password
@@ -47,6 +48,12 @@ def database(monkeypatch):
 @pytest.fixture
 def client():
     with TestClient(app) as value:
+        yield value
+
+
+@pytest.fixture
+def ml_client():
+    with TestClient(ml_web_app) as value:
         yield value
 
 

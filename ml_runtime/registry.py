@@ -7,6 +7,7 @@ from typing import Any
 import onnxruntime as ort
 
 from app.config import get_settings
+from ml_runtime.candidate import CandidateReport, load_candidate
 from ml_runtime.storage import s3_client
 
 MODEL_DIR = Path.home() / ".cache" / "compost" / "models"
@@ -18,9 +19,12 @@ MODEL_REFRESH_SECONDS = 30
 class LoadedModel:
     session: ort.InferenceSession
     metadata: dict[str, Any]
+    candidate_report: CandidateReport | None = None
 
     @property
     def name(self) -> str:
+        if self.candidate_report is not None:
+            return "compost-rt-detr-v1"
         return f"trained-{self.metadata['run_id']}"
 
 
@@ -35,10 +39,15 @@ class ModelRegistry:
         return active.name if active else "color-heuristic-v1"
 
     def refresh(self) -> None:
+        settings = get_settings()
+        if settings.ml_candidate_dir is not None:
+            if self.active is None:
+                session, report = load_candidate(settings.ml_candidate_dir)
+                self.active = LoadedModel(session, {"confidence_threshold": report.confidence_threshold}, report)
+            return
         if time.monotonic() - self.checked_at < MODEL_REFRESH_SECONDS:
             return
         self.checked_at = time.monotonic()
-        settings = get_settings()
         storage = s3_client()
         try:
             metadata = json.loads(

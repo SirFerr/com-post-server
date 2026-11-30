@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from ..config import get_settings
 
 
-def _request(method: str, path: str, **kwargs) -> dict:
+def _response(method: str, path: str, **kwargs) -> httpx.Response:
     settings = get_settings()
     token = settings.media_internal_token
     if not token:
@@ -22,7 +22,7 @@ def _request(method: str, path: str, **kwargs) -> dict:
                 **kwargs,
             )
         response.raise_for_status()
-        return response.json()
+        return response
     except httpx.HTTPStatusError as exc:
         status = exc.response.status_code
         if status in {404, 413, 415, 422}:
@@ -34,6 +34,17 @@ def _request(method: str, path: str, **kwargs) -> dict:
         raise HTTPException(503, "Media service is unavailable") from exc
     except (httpx.RequestError, ValueError) as exc:
         raise HTTPException(503, "Media service is unavailable") from exc
+
+
+def _request(method: str, path: str, **kwargs) -> dict:
+    try:
+        return _response(method, path, **kwargs).json()
+    except ValueError as exc:
+        raise HTTPException(503, "Media service is unavailable") from exc
+
+
+def demo_photo_preview(name: str) -> bytes:
+    return _response("GET", "/objects/demo-preview", params={"name": name}).content
 
 
 def upload_image(payload: bytes, content_type: str, filename: str, namespace: str = "deposits") -> str:

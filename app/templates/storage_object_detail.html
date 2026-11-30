@@ -3,7 +3,7 @@
 {% block content %}
 <a class="back" href="/web/storage">← S3-файлы</a>
 <header class="page-header detail-page-header">
-  <div><p class="eyebrow">ОБЪЕКТ ХРАНИЛИЩА</p><h1>{{ object_name }}</h1><p class="muted">Полные технические данные и связи файла.</p></div>
+  <div><h1>{{ object_name }}</h1></div>
   <a class="button-link" href="{{ object_url }}" target="_blank" rel="noopener">Открыть оригинал</a>
 </header>
 <section class="entity-detail-grid">
@@ -14,17 +14,17 @@
         <button type="button" id="open-annotation-editor">Разметить</button>
       </div>
       <div class="object-annotation-stage annotation-view-stage" id="object-annotation-view" data-boxes='{{ annotations|tojson }}'>
-        <img class="detail-image" src="{{ object_url }}" alt="{{ object_key }}">
+        <img class="detail-image" src="{{ preview_url }}" alt="{{ object_key }}">
         <canvas></canvas>
       </div>
-      <p class="annotation-view-meta muted">{% if annotation_record %}Сохранено {{ annotation_record.updated_at }}{% if annotation_actor %} · {{ annotation_actor.full_name or annotation_actor.email }}{% endif %}{% else %}Разметка ещё не сохранялась отдельно{% endif %}</p>
+      {% if annotation_record %}<p class="annotation-view-meta muted">Сохранено {{ annotation_record.updated_at }}{% if annotation_actor %} · {{ annotation_actor.full_name or annotation_actor.email }}{% endif %}</p>{% endif %}
       <dialog class="review-dialog storage-annotation-dialog" id="storage-annotation-dialog">
         <form method="post" action="/web/storage/annotations/{{ object_key }}" id="object-annotation-form">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="annotations" value='{{ annotations|tojson }}'>
           <div class="review-dialog-layout">
             <div class="annotation-stage" id="object-annotation-editor">
-              <img src="{{ object_url }}" alt="{{ object_key }}">
+              <img src="{{ preview_url }}" alt="{{ object_key }}">
               <canvas></canvas>
               <button type="button" class="dialog-close" id="close-annotation-editor" aria-label="Закрыть">×</button>
               <div class="annotation-toolbar">
@@ -34,9 +34,7 @@
               </div>
             </div>
             <div class="review-dialog-panel storage-annotation-panel">
-              <p class="eyebrow">РАЗМЕТКА</p>
               <h2>Объекты загрязнения</h2>
-              <p class="muted">Координаты нормализованы от 0 до 1 относительно изображения.</p>
               <div id="editor-coordinate-list" class="annotation-coordinate-list"></div>
               <div class="storage-annotation-actions">
                 <button type="button" class="secondary" id="cancel-annotation-editor">Отмена</button>

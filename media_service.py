@@ -10,8 +10,8 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, UploadFile
-from fastapi.responses import PlainTextResponse
-from PIL import Image, UnidentifiedImageError
+from fastapi.responses import PlainTextResponse, Response
+from PIL import Image, ImageChops, UnidentifiedImageError
 
 from app.observability import ObservabilityMiddleware, metrics_text
 
@@ -163,3 +163,39 @@ def object_url(key: str = Query(..., min_length=1, max_length=512)):
     except Exception as exc:
         raise HTTPException(503, "Photo URL is unavailable") from exc
     return {"url": url}
+
+
+def _demo_preview(payload: bytes) -> bytes:
+    with Image.open(io.BytesIO(payload)) as source:
+        if source.width * source.height > 2_000_000:
+            raise HTTPException(413, "Preview resolution exceeds the allowed limit")
+        image = source.convert("RGB")
+    # The TU Wien demo images include gray padding baked into the JPEG.
+    padding = Image.new("RGB", image.size, (114, 114, 114))
+    difference = ImageChops.difference(image, padding).point(lambda value: 255 if value > 4 else 0)
+    bounds = difference.getbbox()
+    preview = Image.new("RGB", image.size)
+    if bounds:
+        preview.paste(image.crop(bounds), bounds[:2])
+    output = io.BytesIO()
+    preview.save(output, format="PNG")
+    return output.getvalue()
+
+
+@app.get("/objects/demo-preview", dependencies=private)
+def demo_photo_preview(name: str = Query(max_length=120, pattern=r"^[A-Za-z0-9_-]+\.jpg$")):
+    try:
+        result = _storage().get_object(Bucket=_bucket(), Key=f"deposits/demo-tuw/{name}")
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") in {"404", "NoSuchKey", "NotFound"}:
+            raise HTTPException(404, "Storage object not found") from exc
+        raise HTTPException(503, "Photo object store is unavailable") from exc
+    with result["Body"] as body:
+        payload = body.read(2_000_001)
+    if len(payload) > 2_000_000:
+        raise HTTPException(413, "Preview source exceeds the allowed size")
+    try:
+        preview = _demo_preview(payload)
+    except (UnidentifiedImageError, Image.DecompressionBombError, ValueError, OSError) as exc:
+        raise HTTPException(422, "Invalid image") from exc
+    return Response(preview, media_type="image/png")

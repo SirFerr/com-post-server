@@ -7,13 +7,14 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..domain.accounts import lock_active_administrators
-from ..models import AuditLog, AuthSession, Review, ReviewStatus, Role, ScoreTransaction, User, UserScore, Violation
-from ..schemas import ChangePasswordRequest, LoginRequest, PasswordConfirmation, RefreshRequest, RegisterRequest
+from ..domain.accounts import change_own_password, lock_active_administrators
+from ..models import AccessSession, AuditLog, AuthSession, Review, ReviewStatus, Role, ScoreTransaction, User, UserScore, Violation
+from ..schemas import ChangePasswordRequest, DepositAppealRequest, LoginRequest, PasswordConfirmation, RefreshRequest, RegisterRequest
 from ..security import create_auth_session, current_user, hash_password, rotate_refresh_token, verify_password
 from ..services import audit, photo_url
 from .dependencies import refresh_expired_ban
 from ..queries.deposits import user_deposits
+from ..domain.reviews import submit_appeal
 
 router = APIRouter()
 
@@ -79,18 +80,7 @@ def profile(db: Session = Depends(get_db), user: User = Depends(current_user)):
 
 @router.post("/profile/change-password")
 def change_password(data: ChangePasswordRequest, db: Session = Depends(get_db), user: User = Depends(current_user)):
-    if not verify_password(data.current_password, user.password_hash):
-        raise HTTPException(403, "Password confirmation failed")
-    if verify_password(data.new_password, user.password_hash):
-        raise HTTPException(409, "New password must be different")
-    user.password_hash = hash_password(data.new_password)
-    user.token_version += 1
-    db.execute(
-        update(AuthSession)
-        .where(AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None))
-        .values(revoked_at=datetime.now(timezone.utc))
-    )
-    audit(db, user, "user", user.id, "PASSWORD_CHANGED")
+    change_own_password(db, user, current_password=data.current_password, new_password=data.new_password)
     db.commit()
     return {"status": "changed"}
 
@@ -108,6 +98,10 @@ def delete_account(data: PasswordConfirmation, db: Session = Depends(get_db), us
     now = datetime.now(timezone.utc)
     db.execute(update(AuthSession).where(AuthSession.user_id == user.id).values(revoked_at=now))
     db.execute(update(Review).where(Review.reviewed_by == user.id).values(reviewed_by=None))
+    db.execute(
+        update(Review).where(Review.session_id.in_(select(AccessSession.id).where(AccessSession.user_id == user.id)))
+        .values(appeal_reason=None)
+    )
     db.execute(update(AuditLog).where(AuditLog.user_id == user.id).values(user_id=None))
     db.execute(delete(UserScore).where(UserScore.user_id == user.id))
     user.email = f"deleted-{user.id}-{secrets.token_hex(4)}@invalid.local"
@@ -148,6 +142,14 @@ def deposit_history(db: Session = Depends(get_db), user: User = Depends(current_
                 "annotations": json.loads(review.annotations or "[]") if review else [],
                 "violation_reason": review.violation_reason if review else None,
                 "reviewed_at": review.reviewed_at if review else None,
+                "appeal_status": review.appeal_status if review else None,
+                "appeal_reason": review.appeal_reason if review else None,
+                "decision_points": review.decision_points if review else None,
             }
         )
     return result
+
+
+@router.post("/profile/deposits/{session_id}/appeal", status_code=201)
+def appeal_deposit(session_id: str, data: DepositAppealRequest, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    return submit_appeal(db, user, session_id, data.reason)

@@ -9,9 +9,30 @@
   </article>
   <article class="panel"><h2>Сессия</h2><div class="copy-field"><small>ID закладки</small><code id="deposit-id">{{ session.id }}</code><button type="button" data-copy="deposit-id">Копировать</button></div><dl class="data-list"><div><dt>Пользователь</dt><dd><a href="/web/users/{{ user.id }}">{{ user.full_name or user.email }}</a></dd></div><div><dt>Компостер</dt><dd>{% if composter %}<a href="/web/equipment/{{ composter.id }}">{{ composter.name }}</a>{% else %}Удалён{% endif %}</dd></div><div><dt>Статус</dt><dd>{{ session.status.value }}</dd></div><div><dt>Открыта</dt><dd>{{ session.created_at }}</dd></div><div><dt>Закрыта</dt><dd>{{ session.closed_at or '—' }}</dd></div></dl>{% if review %}<h3>Проверка</h3><dl class="data-list"><div><dt>ID</dt><dd>{{ review.id }}</dd></div><div><dt>Решение</dt><dd>{{ review.status.value }}</dd></div><div><dt>ML</dt><dd>{{ review.ml_status }} · {{ (review.ml_confidence * 100)|round(1) }}%</dd></div><div><dt>Комментарий</dt><dd>{{ review.comment or '—' }}</dd></div></dl>{% endif %}{% if violation %}<a class="button-link secondary-link" href="/web/violations/{{ violation.id }}">Открыть нарушение</a>{% endif %}</article>
 </section>
+{% if review and review.appeal_status %}
+<section class="panel detail-section">
+  <h2>Апелляция</h2>
+  <p><span class="status {{ 'warn' if review.appeal_status == 'PENDING' else 'ok' }}">{{ {'PENDING': 'На рассмотрении', 'UPHELD': 'Решение оставлено в силе', 'CHANGED': 'Решение изменено'}[review.appeal_status] }}</span></p>
+  <p class="appeal-reason">{{ review.appeal_reason }}</p>
+</section>
+{% endif %}
+{% if review and review.status.value != 'PENDING' and actor.role.value == 'ADMIN' %}
+<section class="panel detail-section">
+  <details {% if error %}open{% endif %}>
+    <summary>Изменить решение</summary>
+    {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+    <form method="post" action="/web/deposits/{{ session.id }}/decision" class="decision-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="expected_status" value="{{ review.status.value }}">
+      <label>Ваш пароль<input type="password" name="current_password" autocomplete="current-password" required maxlength="128"></label>
+      <button type="submit" class="{{ 'danger' if review.status.value == 'APPROVED' else '' }}">{{ 'Отклонить закладку' if review.status.value == 'APPROVED' else 'Принять закладку' }}</button>
+    </form>
+  </details>
+</section>
+{% endif %}
 {% if transactions %}<section class="panel detail-section"><h2>Баллы</h2><div class="reference-list">{% for row in transactions %}<a href="/web/score-transactions/{{ row.id }}"><span><strong>{{ row.reason }}</strong><small>{{ row.created_at }}</small></span><b>{{ '+' if row.amount > 0 else '' }}{{ row.amount }} → {{ row.balance_after }}</b></a>{% endfor %}</div></section>{% endif %}
 {% if commands %}<section class="panel detail-section"><h2>Команды замка</h2><div class="audit-list">{% for row in commands %}<div><span><strong>{{ row.action }}</strong><small>nonce {{ row.nonce }}</small></span><span>{{ 'Подтверждена' if row.acknowledged else 'Не подтверждена' }}</span></div>{% endfor %}</div></section>{% endif %}
-<section class="panel detail-section"><h2>История закладки</h2><div class="audit-list">{% for row in audits %}<a href="/web/history/{{ row.id }}"><span><strong>{{ row.action }}</strong><small>{% if row.user_id in actors %}{{ actors[row.user_id].full_name or actors[row.user_id].email }}{% else %}Система{% endif %}</small></span><time>{{ row.created_at }}</time></a>{% else %}<div class="empty">Записей пока нет.</div>{% endfor %}</div></section>
+<section class="panel detail-section"><h2>История закладки</h2><div class="audit-list">{% for row in audits %}<a href="/web/history/{{ row.id }}"><span><strong>{{ audit_titles[row.id] }}</strong><small>{% if row.user_id in actors %}{{ actors[row.user_id].full_name or actors[row.user_id].email }}{% else %}Система{% endif %}</small></span><time>{{ row.created_at }}</time></a>{% else %}<div class="empty">Записей пока нет.</div>{% endfor %}</div></section>
 {% endblock %}
 {% block scripts %}<script>
 document.querySelectorAll('[data-copy]').forEach(button=>button.addEventListener('click',async()=>{await navigator.clipboard.writeText(document.getElementById(button.dataset.copy).textContent);button.textContent='Скопировано';setTimeout(()=>button.textContent='Копировать',1200);}));

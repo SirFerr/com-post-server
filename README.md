@@ -28,6 +28,8 @@ docker compose exec -e BOOTSTRAP_ADMIN_EMAIL -e BOOTSTRAP_ADMIN_PASSWORD api pyt
 
 - API и Swagger — [localhost:8000/docs](http://localhost:8000/docs)
 - Основная панель — [localhost:8000/web](http://localhost:8000/web)
+- Правила закладки — [localhost:8000/web/rules](http://localhost:8000/web/rules)
+- Инструкция модератора — [localhost:8000/web/moderation/guide](http://localhost:8000/web/moderation/guide)
 - Управление учётными записями — [localhost:8400/web/users](http://localhost:8400/web/users)
 - ML-админка — [localhost:8300/web/ml](http://localhost:8300/web/ml)
 - Консоль хранилища фото — [localhost:9001](http://localhost:9001)
@@ -46,6 +48,9 @@ docker compose exec -e BOOTSTRAP_ADMIN_EMAIL -e BOOTSTRAP_ADMIN_PASSWORD api pyt
 Учётные записи и роли администратор настраивает на отдельном порту `8400`.
 На удалённом сервере используйте SSH-туннель `ssh -N -L 8400:127.0.0.1:8400 user@compost-host`.
 Блокировка и разблокировка доступны на карточке пользователя в основной панели.
+В панели учётных записей администратор может создать сотрудника, указав почту, роль и начальный пароль.
+Сотрудник может изменить собственный пароль через меню аккаунта в основной панели.
+Правила приёма отходов, подача апелляции и повторная проверка описаны в [docs/deposit-rules.md](docs/deposit-rules.md).
 
 Без Docker: `python -m venv .venv`, установить `requirements.txt`, затем `python -m app.seed` и `uvicorn app.main:app --reload`. Тесты: `pytest -q`.
 

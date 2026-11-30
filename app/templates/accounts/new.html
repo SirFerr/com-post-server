@@ -1,0 +1,20 @@
+{% extends "console_base.html" %}
+{% block title %}Новый сотрудник{% endblock %}
+{% block content %}
+<a class="back" href="/web/users">← Пользователи</a>
+<header class="page-header"><h1>Новый сотрудник</h1></header>
+<section class="panel account-form-panel">
+  {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" action="/web/users/new" class="stack account-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Почта<input type="email" name="email" value="{{ email }}" maxlength="255" required autocomplete="off"></label>
+    <label>Роль<select name="role" required>
+      <option value="" disabled {% if not selected_role %}selected{% endif %}>Выберите роль</option>
+      {% for role, label in roles.items() %}<option value="{{ role.value }}" {% if selected_role == role %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></label>
+    <label>Начальный пароль сотрудника<input type="password" name="password" minlength="8" maxlength="128" required autocomplete="new-password"></label>
+    <label>Ваш пароль администратора<input type="password" name="current_password" maxlength="128" required autocomplete="current-password"></label>
+    <button type="submit">Создать сотрудника</button>
+  </form>
+</section>
+{% endblock %}

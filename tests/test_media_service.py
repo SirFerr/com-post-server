@@ -17,6 +17,19 @@ def image_bytes() -> bytes:
     return result.getvalue()
 
 
+def test_demo_preview_uses_black_padding_and_preserves_geometry():
+    photo = Image.new("RGB", (32, 32), (114, 114, 114))
+    photo.paste((235, 46, 30), (0, 8, 32, 24))
+    source = io.BytesIO()
+    photo.save(source, format="PNG")
+
+    with Image.open(io.BytesIO(media_service._demo_preview(source.getvalue()))) as preview:
+        assert preview.size == photo.size
+        assert preview.getpixel((10, 0)) == (0, 0, 0)
+        assert preview.getpixel((10, 31)) == (0, 0, 0)
+        assert preview.getpixel((10, 12)) == photo.getpixel((10, 12))
+
+
 def test_media_service_owns_photo_upload_and_metadata(monkeypatch):
     monkeypatch.setenv("MEDIA_INTERNAL_TOKEN", "test-internal-token")
 

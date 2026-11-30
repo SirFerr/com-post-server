@@ -1,4 +1,5 @@
 import json
+import re
 import uuid
 from datetime import datetime, timezone
 from urllib.parse import quote
@@ -7,19 +8,20 @@ from botocore.exceptions import BotoCoreError
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import RedirectResponse, StreamingResponse
+from fastapi.responses import RedirectResponse, Response, StreamingResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from .database import get_db
-from .domain.accounts import set_user_block
-from .domain.reviews import decide_review
+from .domain.accounts import change_own_password, set_user_block
+from .domain.reviews import completed_review, decide_review, recheck_review, review_needs_attention, review_queue_order
 from .config import get_settings
 from .domain.incidents import audit_incident_resolved, set_full_state_from_incident, sync_full_state_after_incident_change
 from .domain.storage import validated_image
-from .domain.media_client import storage_client, upload_image
+from .domain.media_client import demo_photo_preview, storage_client, upload_image
 from .models import AccessSession, AuditLog, Composter, DeviceCommand, Incident, MaintenanceRecord, Review, ReviewStatus, Role, ScoreTransaction, StorageObjectAnnotation, User, UserScore, Violation
+from .schemas import validate_password_strength
 from .security import create_web_session, revoke_web_session, verify_password, web_current_user, web_session_cookies
 from .services import audit, incident_title, photo_url, store_photo
 from .web_support.security import csrf, generate_csrf, require_role
@@ -65,7 +67,7 @@ def history_rows(db: Session, conditions) -> list[dict]:
 
 def review_queue(db: Session) -> list[dict]:
     result = []
-    for review in db.scalars(select(Review).where(Review.status == ReviewStatus.PENDING).order_by(Review.created_at)).all():
+    for review in db.scalars(select(Review).where(review_needs_attention()).order_by(review_queue_order())).all():
         session = db.get(AccessSession, review.session_id)
         result.append({
             "review": review,
@@ -81,8 +83,8 @@ def recent_review_history(db: Session) -> list[dict]:
     result = []
     rows = db.scalars(
         select(Review)
-        .where(Review.status != ReviewStatus.PENDING)
-        .order_by(func.coalesce(Review.reviewed_at, Review.created_at).desc())
+        .where(completed_review())
+        .order_by(func.coalesce(Review.appeal_resolved_at, Review.reviewed_at, Review.created_at).desc())
         .limit(50)
     ).all()
     for review in rows:
@@ -110,8 +112,10 @@ def web_root(request: Request):
 
 
 @auth_router.get("/login")
-def login_page(request: Request):
-    return templates.TemplateResponse(request, "login.html", {"console": request.app.state.web_console})
+def login_page(request: Request, password_changed: bool = Query(False)):
+    return templates.TemplateResponse(request, "login.html", {
+        "console": request.app.state.web_console, "password_changed": password_changed,
+    })
 
 
 @auth_router.post("/login")
@@ -219,6 +223,42 @@ def change_full_state(request: Request, composter_id: str, needs_emptying: bool 
     set_full_state_from_incident(db, actor, composter, needs_emptying)
     db.commit()
     return RedirectResponse("/web/moderation" if from_moderation else f"/web/equipment/{composter.id}", 303)
+
+
+@router.get("/account/password")
+def own_password_page(
+    request: Request, error: str = Query(""), db: Session = Depends(get_db), actor: User = Depends(web_current_user),
+):
+    return templates.TemplateResponse(request, "own_password.html", page_context(request, actor, db, "", error=error))
+
+
+@router.post("/account/password")
+def own_password_submit(
+    request: Request, current_password: str = Form(max_length=128), new_password: str = Form(max_length=128),
+    confirm_password: str = Form(max_length=128), csrf_token: str = Form(),
+    db: Session = Depends(get_db), actor: User = Depends(web_current_user),
+):
+    csrf(request, csrf_token)
+    url = "/web/account/password"
+    if new_password != confirm_password:
+        return RedirectResponse(f"{url}?error=mismatch", 303)
+    try:
+        validate_password_strength(new_password)
+        if len(new_password) < 8:
+            raise ValueError
+    except ValueError:
+        return RedirectResponse(f"{url}?error=strength", 303)
+    try:
+        change_own_password(db, actor, current_password=current_password, new_password=new_password)
+    except HTTPException as exc:
+        if exc.status_code not in (403, 409):
+            raise
+        return RedirectResponse(f"{url}?error={'password' if exc.status_code == 403 else 'same'}", 303)
+    db.commit()
+    response = RedirectResponse("/web/login?password_changed=true", 303)
+    for cookie in web_session_cookies(request):
+        response.delete_cookie(cookie)
+    return response
 
 
 @router.get("/users")
@@ -331,7 +371,7 @@ def change_user_block(
 
 
 @router.get("/deposits/{session_id}")
-def deposit_detail(request: Request, session_id: str, db: Session = Depends(get_db), actor: User = Depends(web_current_user)):
+def deposit_detail(request: Request, session_id: str, db: Session = Depends(get_db), actor: User = Depends(web_current_user), error: str = Query("")):
     require_role(actor, Role.ADMIN, Role.ENGINEER, Role.MODERATOR)
     session = db.get(AccessSession, session_id)
     if not session:
@@ -346,6 +386,7 @@ def deposit_detail(request: Request, session_id: str, db: Session = Depends(get_
     if violation:
         entity_ids.append(violation.id)
     audits = list(db.scalars(select(AuditLog).where(AuditLog.entity_id.in_(entity_ids)).order_by(AuditLog.created_at.desc())).all())
+    audit_titles = {row.id: history_presentation(row.action)[0] for row in audits}
     actor_ids = {row.user_id for row in audits if row.user_id} | {row.actor_id for row in transactions if row.actor_id}
     actors = {row.id: row for row in db.scalars(select(User).where(User.id.in_(actor_ids))).all()} if actor_ids else {}
     return templates.TemplateResponse(
@@ -364,11 +405,41 @@ def deposit_detail(request: Request, session_id: str, db: Session = Depends(get_
             transactions=transactions,
             commands=commands,
             audits=audits,
+            audit_titles=audit_titles,
+            error=error,
             actors=actors,
             photo_url_value=photo_url(review.photo_key) if review else None,
             annotations=json.loads(review.annotations or "[]") if review else [],
         ),
     )
+
+
+@router.post("/deposits/{session_id}/decision")
+def override_deposit_decision(
+    request: Request, session_id: str, expected_status: ReviewStatus = Form(),
+    current_password: str = Form(max_length=128), csrf_token: str = Form(),
+    db: Session = Depends(get_db), actor: User = Depends(web_current_user),
+):
+    csrf(request, csrf_token)
+    require_role(actor, Role.ADMIN)
+    url = f"/web/deposits/{session_id}"
+    if not verify_password(current_password, actor.password_hash):
+        return RedirectResponse(f"{url}?error={quote('Неверный пароль')}", 303)
+    if expected_status == ReviewStatus.PENDING:
+        raise HTTPException(422, "Закладка ещё не проверена")
+    review_id = db.scalar(select(Review.id).where(Review.session_id == session_id))
+    if not review_id:
+        raise HTTPException(404, "Закладка не найдена")
+    try:
+        recheck_review(
+            db, actor, review_id, approved=expected_status == ReviewStatus.REJECTED,
+            administrator_override=True, expected_status=expected_status,
+        )
+    except HTTPException as exc:
+        if exc.status_code != 409:
+            raise
+        return RedirectResponse(f"{url}?error={quote(exc.detail)}", 303)
+    return RedirectResponse(url, 303)
 
 
 @router.get("/history/{audit_id}")
@@ -442,6 +513,29 @@ def moderation_page(request: Request, db: Session = Depends(get_db), actor: User
     return templates.TemplateResponse(request, "moderation.html", page_context(request, actor, db, "moderation", reviews=review_queue(db), review_history=recent_review_history(db)))
 
 
+@auth_router.get("/rules")
+def compost_rules(request: Request):
+    return templates.TemplateResponse(request, "deposit_rules.html", {"staff_guide": False})
+
+
+@router.get("/moderation/guide")
+def moderation_guide(request: Request, actor: User = Depends(web_current_user)):
+    require_role(actor, Role.ADMIN, Role.MODERATOR)
+    return templates.TemplateResponse(request, "deposit_rules.html", {"staff_guide": True})
+
+
+def storage_preview_url(key: str, original: str) -> str:
+    if re.fullmatch(r"deposits/demo-tuw/[A-Za-z0-9_-]+\.jpg", key):
+        return f"/web/storage/demo-preview/{key.rsplit('/', 1)[1]}"
+    return original
+
+
+@router.get("/storage/demo-preview/{name}")
+def storage_demo_preview(name: str, actor: User = Depends(web_current_user)):
+    require_role(actor, Role.ADMIN, Role.ENGINEER, Role.MODERATOR)
+    return Response(demo_photo_preview(name), media_type="image/png", headers={"Cache-Control": "private, no-cache"})
+
+
 @router.get("/storage")
 def storage_page(request: Request, q: str = Query(""), cursor: str | None = Query(None, max_length=1024), page: int = Query(1, ge=1), db: Session = Depends(get_db), actor: User = Depends(web_current_user)):
     require_role(actor, Role.ADMIN, Role.ENGINEER, Role.MODERATOR)
@@ -470,6 +564,8 @@ def storage_page(request: Request, q: str = Query(""), cursor: str | None = Quer
             for item in objects
             if item["Size"] >= 128
         ]
+        for file in files:
+            file["preview_url"] = storage_preview_url(file["key"], file["url"])
         files.sort(key=lambda item: item["modified"], reverse=True)
         storage_error = None
     except Exception as exc:
@@ -530,6 +626,7 @@ def storage_object_detail(request: Request, object_key: str, db: Session = Depen
             if review_annotations:
                 annotations = review_annotations
                 break
+    object_url = photo_url(object_key)
     return templates.TemplateResponse(
         request,
         "storage_object_detail.html",
@@ -539,7 +636,8 @@ def storage_object_detail(request: Request, object_key: str, db: Session = Depen
             db,
             "storage",
             object_key=object_key,
-            object_url=photo_url(object_key),
+            object_url=object_url,
+            preview_url=storage_preview_url(object_key, object_url),
             object_name=Path(object_key).name,
             object_size=head.get("ContentLength", 0),
             object_type=head.get("ContentType", "application/octet-stream"),
@@ -914,6 +1012,19 @@ def moderate_review(request: Request, review_id: str, action: str = Form(), comm
     decide_review(db, actor, review_id, approved=approved, create_incident=create_incident,
                   incident_kind=incident_kind, comment=comment,
                   annotations=normalized_annotations(annotations))
+    return RedirectResponse("/web/moderation", 303)
+
+
+@router.post("/reviews/{review_id}/appeal")
+def moderate_web_appeal(
+    request: Request, review_id: str, action: str = Form(), annotations: str = Form("[]"),
+    csrf_token: str = Form(), db: Session = Depends(get_db), actor: User = Depends(web_current_user),
+):
+    csrf(request, csrf_token)
+    require_role(actor, Role.ADMIN, Role.MODERATOR)
+    if action not in {"APPROVE", "CONTAMINATION"}:
+        raise HTTPException(422, "Неизвестное действие")
+    recheck_review(db, actor, review_id, approved=action == "APPROVE", annotations=normalized_annotations(annotations))
     return RedirectResponse("/web/moderation", 303)
 
 

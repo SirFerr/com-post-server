@@ -1,0 +1,83 @@
+from sqlalchemy import select
+
+from app.database import SessionLocal
+from app.domain.moderation import AUTOMATIC_BAN_REASON
+from app.models import AccessSession, AuditLog, Review, ScoreTransaction, SessionStatus, User, Violation
+from tests.conftest import token
+
+
+def seed_review(review_id):
+    with SessionLocal() as db:
+        db.add(AccessSession(id=review_id, user_id="user-1", composter_id="composter-1", status=SessionStatus.CLOSED))
+        db.flush()
+        db.add(Review(id=review_id, session_id=review_id, photo_key=f"deposits/{review_id}.jpg"))
+        db.commit()
+
+
+def test_single_appeal_is_queued_and_reconciles_the_decision(client):
+    user = {"Authorization": f"Bearer {token(client)}"}
+    staff = {"Authorization": f"Bearer {token(client, 'moderator@example.com')}"}
+    seed_review("appealed")
+    submitted = {"reason": "На фото банановая кожура"}
+    path = "/profile/deposits/appealed/appeal"
+    assert client.post(path, headers=user, json=submitted).status_code == 409
+    assert client.post(path, headers=staff, json=submitted).status_code == 404
+    assert client.post("/moderation/reviews/appealed", headers=staff, json={"approved": False}).status_code == 200
+    with SessionLocal() as db:
+        depositor = db.get(User, "user-1")
+        depositor.is_blocked = True
+        depositor.ban_reason = AUTOMATIC_BAN_REASON
+        db.commit()
+    assert client.post(path, headers=user, json={"reason": " "}).status_code == 422
+    assert client.post(path, headers=user, json=submitted).status_code == 201
+    assert client.post(path, headers=user, json=submitted).status_code == 409
+    pending = client.get("/moderation/reviews", headers=staff).json()
+    assert pending[0]["appeal_status"] == "PENDING" and pending[0]["appeal_reason"] == submitted["reason"]
+    assert client.get("/moderation/history", headers=staff).json() == []
+
+    client.post("/web/login", data={"email": "moderator@example.com", "password": "Password1!"})
+    queue = client.get("/web/moderation").text
+    assert "Рассмотреть апелляцию" in queue
+    assert submitted["reason"] in queue
+    assert client.post(
+        "/web/reviews/appealed/appeal",
+        data={"action": "APPROVE", "csrf_token": client.cookies["compost_csrf"]}, follow_redirects=False,
+    ).status_code == 303
+    assert client.get("/moderation/reviews", headers=staff).json() == []
+    assert client.get("/profile/deposits", headers=user).json()[0]["appeal_status"] == "CHANGED"
+    assert client.post(path, headers=user, json=submitted).status_code == 409
+    score = client.get("/profile/score", headers=user).json()
+    assert (score["points"], score["total_uploads"], score["valid_uploads"]) == (10, 1, 1)
+    with SessionLocal() as db:
+        assert not db.get(User, "user-1").is_blocked
+        assert not db.scalar(select(Violation).where(Violation.review_id == "appealed")).is_active
+        assert db.scalar(select(AuditLog).where(AuditLog.action == "REVIEW_APPEAL_RESOLVED"))
+
+
+def test_admin_override_requires_own_password_and_preserves_manual_block(client):
+    seed_review("manual")
+    staff = {"Authorization": f"Bearer {token(client, 'moderator@example.com')}"}
+    assert client.post("/moderation/reviews/manual", headers=staff, json={"approved": False}).status_code == 200
+    with SessionLocal() as db:
+        depositor = db.get(User, "user-1")
+        depositor.is_blocked = True
+        depositor.ban_reason = "Manual block"
+        db.commit()
+    path = "/web/deposits/manual/decision"
+    data = {"expected_status": "REJECTED", "current_password": "Password1!"}
+    client.post("/web/login", data={"email": "moderator@example.com", "password": "Password1!"})
+    assert client.post(path, data={**data, "csrf_token": client.cookies["compost_csrf"]}).status_code == 403
+    client.post("/web/login", data={"email": "admin@example.com", "password": "Password1!"})
+    data["csrf_token"] = client.cookies["compost_csrf"]
+    assert "Изменить решение" in client.get("/web/deposits/manual").text
+    failure = client.post(path, data={**data, "current_password": "incorrect"})
+    assert "Неверный пароль" in failure.text
+    assert client.post(path, data=data, follow_redirects=False).status_code == 303
+    assert "Решение уже изменилось" in client.post(path, data=data).text
+    with SessionLocal() as db:
+        assert db.get(Review, "manual").status.value == "APPROVED"
+        assert db.get(Review, "manual").appeal_status is None
+        assert db.get(User, "user-1").ban_reason == "Manual block"
+        assert db.get(User, "user-1").is_blocked
+        ledger = db.scalars(select(ScoreTransaction).where(ScoreTransaction.review_id == "manual")).all()
+        assert sorted(row.amount for row in ledger) == [0, 10]

@@ -1,12 +1,13 @@
 import json
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..domain.reviews import decide_review
-from ..models import AccessSession, Review, ReviewStatus, Role, User, Violation
+from ..domain.moderation import resolve_violation
+from ..domain.reviews import completed_review, decide_review, recheck_review, review_needs_attention, review_queue_order
+from ..models import AccessSession, Review, Role, User, Violation
 from ..schemas import ModerateRequest
 from ..security import require_roles
 from ..services import audit, photo_url
@@ -30,6 +31,9 @@ def review_payload(db: Session, review: Review) -> dict:
         "reviewed_at": review.reviewed_at,
         "comment": review.comment,
         "violation_reason": review.violation_reason,
+        "appeal_status": review.appeal_status,
+        "appeal_reason": review.appeal_reason,
+        "appeal_submitted_at": review.appeal_submitted_at,
         "reviewer_name": (reviewer.full_name or reviewer.email) if reviewer else None,
         "user_name": session.user.full_name or session.user.email,
         "user_email": session.user.email,
@@ -40,7 +44,7 @@ def review_payload(db: Session, review: Review) -> dict:
 
 @router.get("/reviews")
 def pending_reviews(db: Session = Depends(get_db), _: User = Depends(require_roles(Role.MODERATOR, Role.ADMIN))):
-    reviews = db.scalars(select(Review).where(Review.status == ReviewStatus.PENDING).order_by(Review.created_at)).all()
+    reviews = db.scalars(select(Review).where(review_needs_attention()).order_by(review_queue_order())).all()
     return [review_payload(db, review) for review in reviews]
 
 
@@ -48,8 +52,8 @@ def pending_reviews(db: Session = Depends(get_db), _: User = Depends(require_rol
 def moderation_history(db: Session = Depends(get_db), _: User = Depends(require_roles(Role.MODERATOR, Role.ADMIN))):
     reviews = db.scalars(
         select(Review)
-        .where(Review.status != ReviewStatus.PENDING)
-        .order_by(Review.reviewed_at.desc(), Review.created_at.desc())
+        .where(completed_review())
+        .order_by(func.coalesce(Review.appeal_resolved_at, Review.reviewed_at, Review.created_at).desc())
         .limit(200)
     ).all()
     return [review_payload(db, review) for review in reviews]
@@ -62,18 +66,22 @@ def moderate(review_id: str, data: ModerateRequest, db: Session = Depends(get_db
                          comment=data.comment, annotations=data.annotations)
 
 
+@router.post("/reviews/{review_id}/appeal")
+def review_appeal(review_id: str, data: ModerateRequest, db: Session = Depends(get_db), moderator: User = Depends(require_roles(Role.MODERATOR, Role.ADMIN))):
+    if data.create_incident:
+        raise HTTPException(422, "Создайте технический инцидент отдельно")
+    return recheck_review(db, moderator, review_id, approved=data.approved, annotations=data.annotations)
+
+
 @router.post("/violations/{violation_id}/cancel")
 def cancel_violation(violation_id: str, db: Session = Depends(get_db), moderator: User = Depends(require_roles(Role.MODERATOR, Role.ADMIN))):
-    violation = db.scalar(select(Violation).where(Violation.id == violation_id).with_for_update())
+    violation = db.get(Violation, violation_id)
     if not violation:
         raise HTTPException(404, "Violation not found")
-    violation.is_active = False
-    db.flush()
-    remaining = db.scalars(select(Violation).where(Violation.user_id == violation.user_id, Violation.is_active.is_(True))).all()
-    if len(remaining) < 3:
-        user = db.get(User, violation.user_id)
-        user.is_blocked = False
-        user.ban_reason = None
+    user = db.scalar(select(User).where(User.id == violation.user_id).with_for_update())
+    db.refresh(violation, with_for_update=True)
+    if violation.is_active:
+        resolve_violation(db, violation, moderator, user)
     audit(db, moderator, "violation", violation.id, "VIOLATION_CANCELLED")
     db.commit()
     return {"status": "cancelled"}

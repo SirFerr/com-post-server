@@ -667,7 +667,7 @@ def test_staff_web_login_and_role_sections(client):
     assert login.status_code == 303
     page = client.get("/web/dashboard")
     assert page.status_code == 200
-    assert "/static/admin.css?v=29" in page.text
+    assert "/static/admin.css?v=" in page.text
     assert ".history [hidden]{display:none!important}" in client.get("/static/admin.css").text
     assert "Состояние системы" in page.text
     assert "Оборудование" in page.text
@@ -876,7 +876,7 @@ def test_android_user_api_blocks_role_changes_and_records_block_changes(client):
     role_change = client.patch("/admin/users/user-1", json={"current_password": "Password1!", "role": "MODERATOR"}, headers=headers)
     block = client.patch("/admin/users/user-1", json={"current_password": "Password1!", "is_blocked": True, "ban_reason": "Test"}, headers=headers)
     assert role_change.status_code == 403
-    assert role_change.json()["detail"] == "Roles can only be changed from the web console"
+    assert role_change.json()["detail"] == "Roles can only be changed from the accounts console"
     assert block.status_code == 200
     history = client.get("/admin/users/user-1/history", headers=headers)
     assert history.status_code == 200

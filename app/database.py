@@ -34,6 +34,16 @@ def migrate_schema() -> None:
         statements.append("ALTER TABLE reviews ADD COLUMN annotations TEXT NOT NULL DEFAULT '[]'")
     if "reviewed_at" not in columns:
         statements.append("ALTER TABLE reviews ADD COLUMN reviewed_at TIMESTAMP NULL")
+    timestamp_type = "TIMESTAMP WITH TIME ZONE" if engine.dialect.name == "postgresql" else "TIMESTAMP"
+    for name, column_type in (
+        ("appeal_status", "VARCHAR(16)"),
+        ("appeal_reason", "VARCHAR(1000)"),
+        ("appeal_submitted_at", timestamp_type),
+        ("appeal_resolved_at", timestamp_type),
+        ("decision_points", "INTEGER"),
+    ):
+        if name not in columns:
+            statements.append(f"ALTER TABLE reviews ADD COLUMN {name} {column_type} NULL")
     user_columns = {column["name"] for column in inspector.get_columns("users")}
     if "ban_until" not in user_columns:
         statements.append("ALTER TABLE users ADD COLUMN ban_until TIMESTAMP NULL")

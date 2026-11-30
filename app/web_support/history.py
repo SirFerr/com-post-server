@@ -1,7 +1,10 @@
 TITLES = {
     "REVIEW_APPROVED": "Загрузка одобрена", "REVIEW_REJECTED": "Загрузка отклонена",
+    "REVIEW_APPEALED": "Подана апелляция", "REVIEW_APPEAL_RESOLVED": "Апелляция рассмотрена",
+    "REVIEW_OVERRIDDEN": "Решение пересмотрено администратором",
     "USER_BLOCKED": "Пользователь заблокирован", "USER_UNBLOCKED": "Пользователь разблокирован",
     "USER_ROLE_CHANGED": "Роль пользователя изменена", "ALL_SESSIONS_REVOKED": "Все сессии завершены",
+    "STAFF_ACCOUNT_CREATED": "Создана учётная запись сотрудника",
     "CONTAMINATION_REPORTED": "Выявлено загрязнение", "VIOLATION_RESOLVED": "Инцидент исправлен",
     "SCORE_ADJUSTED": "Баланс изменён", "INCIDENT_CREATED": "Инцидент создан", "INCIDENT_RESOLVED": "Инцидент исправлен",
     "INCIDENT_UPDATED": "Инцидент изменён", "COMPOSTER_CREATED": "Компостер создан",
@@ -19,6 +22,7 @@ TITLES = {
     "PROVISIONING_COMPLETED": "Настройка компостера завершена", "TELEMETRY_RECORDED": "Телеметрия записана",
     "PASSWORD_CHANGED": "Пароль изменён", "USER_REGISTERED": "Пользователь зарегистрирован",
     "USER_AUTO_BLOCKED": "Пользователь заблокирован автоматически", "VIOLATION_CANCELLED": "Инцидент отменён",
+    "USER_AUTO_UNBLOCKED": "Автоматическая блокировка снята",
 }
 
 

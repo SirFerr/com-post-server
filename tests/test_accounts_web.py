@@ -40,3 +40,26 @@ def test_access_management_is_separate_and_reauthenticates(client, accounts_clie
             user = db.get(User, "user-1")
             assert user.role == Role.MODERATOR
             assert user.is_blocked == blocked
+
+
+def test_create_staff_then_change_own_password(client, accounts_client):
+    credentials = {"email": "admin@example.com", "password": "Password1!"}
+    assert accounts_client.post("/web/login", data=credentials, follow_redirects=False).status_code == 303
+    staff = {"email": "new-staff@example.com", "role": "MODERATOR", "password": "Initial1!"}
+    creation = {**staff, "current_password": credentials["password"], "csrf_token": accounts_client.cookies["compost_accounts_csrf"]}
+    assert accounts_client.post("/web/users/new", data={**creation, "current_password": "wrong"}).status_code == 403
+    assert client.post("/web/users/new", data=creation).status_code == 405
+    assert accounts_client.post("/web/users/new", data=creation, follow_redirects=False).status_code == 303
+    assert accounts_client.post("/web/users/new", data=creation).status_code == 409
+
+    login = {"email": staff["email"], "password": staff["password"]}
+    api_session = client.post("/auth/login", json=login).json()
+    assert api_session["role"] == "MODERATOR"
+    assert client.post("/web/login", data=login, follow_redirects=False).status_code == 303
+    assert "Мой пароль" in client.get("/web/account/password").text
+    data = {"csrf_token": client.cookies["compost_csrf"], "current_password": login["password"], "new_password": "Updated2!", "confirm_password": "Updated2!"}
+    assert client.post("/web/account/password", data={**data, "current_password": "wrong"}, follow_redirects=False).headers["location"].endswith("error=password")
+    assert client.post("/web/account/password", data=data, follow_redirects=False).headers["location"] == "/web/login?password_changed=true"
+    assert client.post("/auth/refresh", json={"refresh_token": api_session["refresh_token"]}).status_code == 401
+    assert client.post("/web/login", data=login).status_code == 401
+    assert client.post("/web/login", data={**login, "password": "Updated2!"}, follow_redirects=False).status_code == 303

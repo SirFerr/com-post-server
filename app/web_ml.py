@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .database import get_db
+from .domain.reviews import completed_review
 from .ml_dataset import freeze_dataset_version, training_readiness
 from .models import (
     AccessSession, Composter, DatasetVersion, MLDatasetPhotoArchive, MLDatasetSample,
@@ -105,7 +106,7 @@ def create_dataset_page(request: Request, db: Session = Depends(get_db), actor: 
         select(Review, AccessSession, MLReviewAnnotation.annotations)
         .join(AccessSession, Review.session_id == AccessSession.id)
         .outerjoin(MLReviewAnnotation, Review.id == MLReviewAnnotation.review_id)
-        .where(Review.status != ReviewStatus.PENDING)
+        .where(completed_review())
         .order_by(func.coalesce(Review.reviewed_at, Review.created_at).desc())
     ).all())
     composter_ids = {session.composter_id for _, session, _ in reviewed}
@@ -153,7 +154,7 @@ def edit_review_annotations(
     csrf(request, csrf_token)
     require_role(actor, Role.ADMIN)
     review = db.get(Review, review_id, with_for_update=True)
-    if not review or review.status != ReviewStatus.REJECTED or db.get(MLDatasetPhotoArchive, f"review:{review_id}"):
+    if not review or review.status != ReviewStatus.REJECTED or review.appeal_status == "PENDING" or db.get(MLDatasetPhotoArchive, f"review:{review_id}"):
         raise HTTPException(404, "Фото недоступно для разметки")
     boxes = normalized_annotations(annotations)
     if not boxes:
@@ -220,7 +221,7 @@ def archive_ml_samples_page(
     if len(manual_ids) + len(review_ids) != len(identifiers):
         raise HTTPException(422, "Неизвестный источник фотографии")
     samples = list(db.scalars(select(MLDatasetSample).where(MLDatasetSample.id.in_(manual_ids))).all()) if manual_ids else []
-    reviews = list(db.scalars(select(Review).where(Review.id.in_(review_ids), Review.status != ReviewStatus.PENDING)).all()) if review_ids else []
+    reviews = list(db.scalars(select(Review).where(Review.id.in_(review_ids), completed_review())).all()) if review_ids else []
     if len(samples) != len(manual_ids) or len(reviews) != len(review_ids):
         raise HTTPException(404, "Часть фотографий не найдена")
     archives = {row.source_key: row for row in db.scalars(select(MLDatasetPhotoArchive).where(MLDatasetPhotoArchive.source_key.in_(identifiers))).all()}

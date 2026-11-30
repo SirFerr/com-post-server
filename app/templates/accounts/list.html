@@ -2,7 +2,7 @@
 {% block title %}Пользователи{% endblock %}
 {% block console_styles %}<link rel="stylesheet" href="/static/accounts.css?v=1">{% endblock %}
 {% block content %}
-<header class="page-header"><h1>Пользователи</h1></header>
+<header class="page-header"><h1>Пользователи</h1><a class="button-link" href="/web/users/new">Добавить сотрудника</a></header>
 <form method="get" class="filters accounts-filters">
   <label>Поиск<input type="search" name="q" value="{{ q }}" placeholder="Имя или email"></label>
   <label>Роль<select name="role">

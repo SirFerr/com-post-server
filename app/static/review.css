@@ -21,6 +21,7 @@
 .storage-thumbnail{display:block;width:118px;height:118px;padding:0;overflow:hidden;border:0;border-radius:12px;background:#090b09}
 .storage-thumbnail img{width:100%;height:100%;object-fit:cover;transition:transform .2s}
 .storage-thumbnail:hover img{transform:scale(1.04)}
+.storage-thumbnail,.object-annotation-stage .detail-image,.storage-annotation-dialog .annotation-stage{background:#000}
 .storage-file{min-width:0;display:grid;gap:7px;align-content:center}
 .storage-name{display:block;overflow:hidden;color:var(--link);font-size:15px;font-weight:800;line-height:1.3;text-overflow:ellipsis;white-space:nowrap}
 .storage-file p{margin:0;color:var(--muted);font-size:13px}

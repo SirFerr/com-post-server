@@ -51,6 +51,8 @@ class RateLimitMiddleware:
         password_confirmation = (
             path.startswith("/web/ml/runs/") and path.endswith("/deploy")
             or path.startswith("/web/users/") and path.endswith(("/role", "/block", "/score"))
+            or path.startswith("/web/deposits/") and path.endswith("/decision")
+            or path in {"/web/users/new", "/web/account/password"}
         )
         if request.method == "POST" and (
             password_confirmation or path in {"/auth/login", "/auth/register", "/auth/refresh", "/web/login"}

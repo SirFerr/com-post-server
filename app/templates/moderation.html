@@ -2,14 +2,18 @@
 {% block title %}Модерация{% endblock %}
 {% block content %}
 <header class="page-header">
-  <div><p class="eyebrow">ОЧЕРЕДЬ</p><h1>Модерация и разметка</h1><p class="muted">Выделяйте загрязнения прямоугольниками прямо на фотографии. Разметка сохранится в истории и ML-датасете.</p></div>
-  <span class="counter">{{ reviews|length }}</span>
+  <div><h1>Модерация</h1><span class="muted">В очереди: {{ reviews|length }}</span></div>
+  <a class="button-link secondary-link" href="/web/moderation/guide">Инструкция модератора</a>
 </header>
+<p class="muted moderation-tip">Проверяйте по фото. Отмечайте видимые загрязнения отдельными рамками.</p>
 <section class="review-grid">
 {% for row in reviews %}
   <article class="review">
     <button type="button" class="review-photo" onclick="document.getElementById('review-{{ row.review.id }}').showModal()"><img src="{{ row.photo_url }}" alt="Фото загрузки"></button>
-    <div><small>{{ row.session.composter.name }} · {{ row.session.user.email }}</small><p>Уверенность модели: {{ (row.review.ml_confidence * 100)|round|int }}%{% if row.violations %} · {{ row.violations }}{% endif %}</p><button type="button" onclick="document.getElementById('review-{{ row.review.id }}').showModal()">Открыть проверку</button></div>
+    <div><small>{{ row.session.composter.name }} · {{ row.session.user.email }}</small>
+      {% if row.review.appeal_status == 'PENDING' %}<p><span class="status warn">Апелляция</span></p>{% endif %}
+      <button type="button" onclick="document.getElementById('review-{{ row.review.id }}').showModal()">{{ 'Рассмотреть апелляцию' if row.review.appeal_status == 'PENDING' else 'Открыть проверку' }}</button>
+    </div>
   </article>
   <dialog class="review-dialog annotation-dialog" id="review-{{ row.review.id }}">
     <div class="review-dialog-layout">
@@ -21,13 +25,19 @@
       </div>
       <div class="review-dialog-panel">
         <small>{{ row.session.composter.name }} · {{ row.session.user.email }}</small>
-        <h2>Решение по проверке</h2>
-        <p>Уверенность модели: {{ (row.review.ml_confidence * 100)|round|int }}%{% if row.violations %} · {{ row.violations }}{% endif %}</p>
-        <form method="post" action="/web/reviews/{{ row.review.id }}">
+        {% set appeal = row.review.appeal_status == 'PENDING' %}
+        <h2>{{ 'Апелляция' if appeal else 'Решение по проверке' }}</h2>
+        {% if appeal %}
+          <p>Предыдущее решение: {{ 'Принято' if row.review.status.value == 'APPROVED' else 'Отклонено' }}</p>
+          <p class="appeal-reason">{{ row.review.appeal_reason }}</p>
+        {% else %}
+          <p>Уверенность модели: {{ (row.review.ml_confidence * 100)|round|int }}%{% if row.violations %} · {{ row.violations }}{% endif %}</p>
+        {% endif %}
+        <form method="post" action="/web/reviews/{{ row.review.id }}{{ '/appeal' if appeal else '' }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="annotations" value="{{ row.annotations|e }}">
           <div class="review-actions"><button name="action" value="APPROVE" formnovalidate>Нарушений нет</button><button class="danger" name="action" value="CONTAMINATION" formnovalidate>Обнаружено загрязнение</button></div>
-          <button type="button" class="incident-toggle" data-action="toggle-incident">Обнаружен другой инцидент</button>
+          {% if not appeal %}<button type="button" class="incident-toggle" data-action="toggle-incident">Обнаружен другой инцидент</button>
           <div class="incident-create" hidden>
             <label>Тип инцидента
               <select name="incident_kind" required>
@@ -41,7 +51,7 @@
             </label>
             <label>Комментарий<input name="comment" placeholder="Необязательно"></label>
             <button name="action" value="INCIDENT">Создать инцидент и принять загрузку</button>
-          </div>
+          </div>{% endif %}
         </form>
       </div>
     </div>
@@ -49,12 +59,12 @@
 {% else %}<div class="empty">Очередь пуста — всё проверено.</div>{% endfor %}
 </section>
 <section class="panel moderation-history">
-  <div class="section-heading"><div><p class="eyebrow">ИСТОРИЯ</p><h2>Последние завершённые проверки</h2><p class="muted">Решение, исполнитель и результат сохраняются вместе с фотографией и разметкой.</p></div><span class="status">{{ review_history|length }}</span></div>
+  <div class="section-heading"><h2>Завершённые проверки</h2><span class="status">{{ review_history|length }}</span></div>
   <div class="moderation-history-list">
     {% for row in review_history %}
     <article class="moderation-history-row clickable-card" data-card-href="{{ row.detail_url }}" role="link" tabindex="0">
       <a href="{{ row.detail_url }}" class="moderation-history-photo"><img src="{{ row.photo_url }}" alt="Фото проверки"></a>
-      <div><a href="{{ row.detail_url }}"><strong>{{ row.composter.name if row.composter else 'Компостер удалён' }}</strong></a><span>{% if row.user %}<a href="/web/users/{{ row.user.id }}">{{ row.user.full_name or row.user.email }}</a>{% else %}Пользователь удалён{% endif %} · {{ row.review.reviewed_at.strftime('%d.%m.%Y %H:%M') if row.review.reviewed_at else row.review.created_at.strftime('%d.%m.%Y %H:%M') }}</span><small>{{ row.review.comment or row.review.violation_reason or 'Без комментария' }}</small></div>
+      <div><a href="{{ row.detail_url }}"><strong>{{ row.composter.name if row.composter else 'Компостер удалён' }}</strong></a><span>{% if row.user %}<a href="/web/users/{{ row.user.id }}">{{ row.user.full_name or row.user.email }}</a>{% else %}Пользователь удалён{% endif %} · {{ (row.review.appeal_resolved_at or row.review.reviewed_at or row.review.created_at).strftime('%d.%m.%Y %H:%M') }}</span>{% if row.review.comment and row.review.comment != 'Обнаружено загрязнение' %}<small>{{ row.review.comment }}</small>{% endif %}</div>
       <div class="moderation-history-result"><span class="status {{ 'ok' if row.review.status.value == 'APPROVED' else 'off' }}">{{ 'Принято' if row.review.status.value == 'APPROVED' else 'Отклонено' }}</span><small>{% if row.reviewer %}{{ row.reviewer.full_name or row.reviewer.email }}{% else %}Система{% endif %}</small></div>
     </article>
     {% else %}<div class="empty">Завершённых проверок пока нет.</div>{% endfor %}

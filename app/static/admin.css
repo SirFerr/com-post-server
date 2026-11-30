@@ -133,3 +133,27 @@ button:focus-visible,.button-link:focus-visible,input:focus-visible,select:focus
 .table-photo{display:block;width:84px;height:64px;object-fit:cover;border-radius:var(--radius-control)}
 .status.ok{background:var(--success-soft);color:var(--success)}
 .status.off{background:var(--danger-soft);color:var(--danger-on-soft)}
+
+.deposit-guide {
+  width: min(48rem, calc(100% - 32px));
+  margin: clamp(24px, 7vh, 72px) auto;
+}
+
+.deposit-guide .panel + .panel { margin-top: 16px; }
+.deposit-guide .panel h2 { margin: 0 0 8px; }
+.deposit-guide .panel h2:not(:first-child) { margin-top: 20px; }
+.deposit-guide .panel p:last-child { margin-bottom: 0; }
+.deposit-guide li + li { margin-top: 6px; }
+.appeal-reason { overflow-wrap: anywhere; white-space: pre-wrap; }
+.decision-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 16px; }
+.decision-form label { display: grid; gap: 6px; width: min(100%, 280px); }
+.moderation-tip { margin: -12px 0 20px; }
+.account-form-panel { max-width: 460px; }
+.account-form { margin-top: 0; }
+.account-form button { justify-self: start; }
+.account-password { font-size: 14px; margin-top: 6px; }
+@media (max-width: 850px) {
+  .sidebar .account { display: block; margin-top: 12px; }
+  .sidebar .account > span, .sidebar .account > small { display: none; }
+  .sidebar .account form { display: inline; margin-left: 12px; }
+}

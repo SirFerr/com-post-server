@@ -15,6 +15,7 @@ from .ml_dataset import freeze_dataset_version
 from .models import AccessSession, AuditLog, AuthSession, Composter, DatasetVersion, DeviceCommand, Incident, MaintenanceRecord, OutboxEvent, ProximityChallenge, Review, ReviewStatus, Role, ScoreTransaction, SessionStatus, Telemetry, User, Violation
 from .schemas import ComposterCreate, ComposterUpdate, DebugCommandRequest, FullStateRequest, IncidentCreate, IncidentUpdate, MaintenanceCreate, MaintenanceModeRequest, PasswordConfirmation, ScoreAdjustment, TelemetryRequest, UserAdminUpdate
 from .security import require_roles, signed_command, verify_password
+from .domain.reviews import review_needs_attention
 from .services import audit, incident_title, photo_url, store_photo
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -59,7 +60,7 @@ def dashboard(db: Session = Depends(get_db), _: User = Depends(require_roles(Rol
         "composters": db.scalar(select(func.count(Composter.id))) or 0,
         "available_composters": db.scalar(select(func.count(Composter.id)).where(Composter.is_available.is_(True))) or 0,
         "sessions": db.scalar(select(func.count(AccessSession.id))) or 0,
-        "pending_reviews": db.scalar(select(func.count(Review.id)).where(Review.status == ReviewStatus.PENDING)) or 0,
+        "pending_reviews": db.scalar(select(func.count(Review.id)).where(review_needs_attention())) or 0,
         "active_violations": (db.scalar(select(func.count(Violation.id)).where(Violation.is_active.is_(True))) or 0)
         + (db.scalar(select(func.count(Incident.id)).where(Incident.status.in_(["OPEN", "IN_PROGRESS"]))) or 0),
         "open_incidents": db.scalar(select(func.count(Incident.id)).where(Incident.status.in_(["OPEN", "IN_PROGRESS"]))) or 0,

@@ -2,9 +2,11 @@ from datetime import datetime, timezone
 
 from fastapi import HTTPException
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..models import AuthSession, Role, User
+from ..security import hash_password, verify_password
 from .audit import audit
 
 
@@ -69,3 +71,38 @@ def set_user_role(db: Session, actor: User, user_id: str, role: Role) -> User:
     )
     audit(db, actor, "user", target.id, "USER_ROLE_CHANGED", {"from": previous_role.value, "to": role.value})
     return target
+
+
+def create_staff(db: Session, actor: User, *, email: str, password: str, role: Role) -> User:
+    actor = db.get(User, actor.id, with_for_update=True, populate_existing=True)
+    if not actor or actor.role != Role.ADMIN or actor.is_blocked or actor.deleted_at:
+        raise HTTPException(403, "Недостаточно прав")
+    if role == Role.USER:
+        raise HTTPException(422, "Выберите роль сотрудника")
+    user = User(email=email.lower(), password_hash=hash_password(password), role=role)
+    db.add(user)
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        if db.scalar(select(User.id).where(User.email == email.lower())):
+            raise HTTPException(409, "Эта почта уже используется") from exc
+        raise
+    audit(db, actor, "user", user.id, "STAFF_ACCOUNT_CREATED", {"role": role.value})
+    return user
+
+
+def change_own_password(db: Session, actor: User, *, current_password: str, new_password: str) -> None:
+    user = db.get(User, actor.id, with_for_update=True, populate_existing=True)
+    if not user or user.deleted_at or not verify_password(current_password, user.password_hash):
+        raise HTTPException(403, "Password confirmation failed")
+    if verify_password(new_password, user.password_hash):
+        raise HTTPException(409, "New password must be different")
+    user.password_hash = hash_password(new_password)
+    user.token_version += 1
+    db.execute(
+        update(AuthSession)
+        .where(AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None))
+        .values(revoked_at=datetime.now(timezone.utc))
+    )
+    audit(db, user, "user", user.id, "PASSWORD_CHANGED")

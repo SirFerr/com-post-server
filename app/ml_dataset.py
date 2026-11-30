@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from .domain.reviews import completed_review
 from .models import AccessSession, DatasetVersion, MLDatasetPhotoArchive, MLDatasetSample, MLDatasetSampleArchive, MLReviewAnnotation, Review, ReviewStatus
 
 
@@ -59,7 +60,7 @@ def build_dataset_manifest(db: Session, sample_ids: list[str] | None = None) -> 
         select(Review, AccessSession, MLReviewAnnotation.annotations)
         .join(AccessSession, Review.session_id == AccessSession.id)
         .outerjoin(MLReviewAnnotation, Review.id == MLReviewAnnotation.review_id)
-        .where(Review.status != ReviewStatus.PENDING)
+        .where(completed_review())
         .order_by(Review.created_at, Review.id)
     ).all())
     review_rows = [

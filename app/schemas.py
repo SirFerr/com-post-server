@@ -4,6 +4,12 @@ import math
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
+def validate_password_strength(value: str) -> str:
+    if not re.search(r"[A-Z]", value) or not re.search(r"[a-z]", value) or not re.search(r"\d", value):
+        raise ValueError("Password must contain upper and lower case letters and a digit")
+    return value
+
+
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
@@ -22,9 +28,7 @@ class RegisterRequest(BaseModel):
     @field_validator("password")
     @classmethod
     def strong_password(cls, value: str) -> str:
-        if not re.search(r"[A-Z]", value) or not re.search(r"[a-z]", value) or not re.search(r"\d", value):
-            raise ValueError("Password must contain upper and lower case letters and a digit")
-        return value
+        return validate_password_strength(value)
 
     @field_validator("full_name")
     @classmethod
@@ -56,6 +60,17 @@ class CommandAck(BaseModel):
     state: str | None = None
     device_id: str | None = None
     signature: str | None = None
+
+
+class DepositAppealRequest(BaseModel):
+    reason: str = Field(max_length=1000)
+
+    @field_validator("reason")
+    @classmethod
+    def nonempty_reason(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Укажите причину апелляции")
+        return value.strip()
 
 
 class ModerateRequest(BaseModel):
@@ -162,9 +177,7 @@ class ChangePasswordRequest(BaseModel):
     @field_validator("new_password")
     @classmethod
     def strong_password(cls, value: str) -> str:
-        if not re.search(r"[A-Z]", value) or not re.search(r"[a-z]", value) or not re.search(r"\d", value):
-            raise ValueError("Password must contain upper and lower case letters and a digit")
-        return value
+        return validate_password_strength(value)
 
 
 class PasswordConfirmation(BaseModel):

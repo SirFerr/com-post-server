@@ -1,11 +1,15 @@
+from datetime import datetime, timezone
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..models import AccessSession, Review, ScoreTransaction, User, Violation
 from .scores import locked_score
 
+AUTOMATIC_BAN_REASON = "Three active composting violations"
 
-def apply_violation(db: Session, review: Review, session: AccessSession, reason: str) -> None:
+
+def apply_violation(db: Session, review: Review, session: AccessSession, reason: str, *, reactivate: bool = False) -> None:
     existing = db.scalar(select(Violation).where(Violation.review_id == review.id))
     if not existing:
         db.add(Violation(
@@ -14,20 +18,38 @@ def apply_violation(db: Session, review: Review, session: AccessSession, reason:
             reason=reason,
             created_by=review.reviewed_by,
         ))
-        db.flush()
-    active = db.scalar(
+    elif reactivate and not existing.is_active:
+        existing.is_active = True
+        existing.resolved_at = None
+        existing.resolved_by = None
+        existing.created_by = review.reviewed_by
+    db.flush()
+    user = db.get(User, session.user_id)
+    if not user.is_blocked and active_violation_count(db, session.user_id) >= 3:
+        user.is_blocked = True
+        user.ban_reason = AUTOMATIC_BAN_REASON
+
+
+def active_violation_count(db: Session, user_id: str) -> int:
+    return db.scalar(
         select(func.count(Violation.id)).where(
-            Violation.user_id == session.user_id,
+            Violation.user_id == user_id,
             Violation.is_active.is_(True),
         )
     ) or 0
-    if active >= 3:
-        user = db.get(User, session.user_id)
-        user.is_blocked = True
-        user.ban_reason = "Three active composting violations"
 
 
-def reward_review(db: Session, session: AccessSession, approved: bool) -> None:
+def resolve_violation(db: Session, violation: Violation, actor: User, user: User) -> None:
+    violation.is_active = False
+    violation.resolved_by = actor.id
+    violation.resolved_at = datetime.now(timezone.utc)
+    db.flush()
+    if user.ban_reason == AUTOMATIC_BAN_REASON and active_violation_count(db, user.id) < 3:
+        user.is_blocked = False
+        user.ban_reason = None
+
+
+def reward_review(db: Session, session: AccessSession, approved: bool) -> int:
     score = locked_score(db, session.user_id)
     score.total_uploads += 1
     if approved:
@@ -36,7 +58,7 @@ def reward_review(db: Session, session: AccessSession, approved: bool) -> None:
         amount, reason = 10, "Загрузка одобрена"
     else:
         previous = score.points
-        score.points = max(0, score.points - 15)
+        score.points -= min(15, max(0, score.points))
         amount, reason = score.points - previous, "Загрузка отклонена"
     db.flush()
     review_id = db.scalar(select(Review.id).where(Review.session_id == session.id))
@@ -47,3 +69,4 @@ def reward_review(db: Session, session: AccessSession, approved: bool) -> None:
         reason=reason,
         review_id=review_id,
     ))
+    return amount

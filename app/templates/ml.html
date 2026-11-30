@@ -10,6 +10,9 @@
 <div class="ml-workspace">
   <header class="page-header">
     <h1>Управление ML</h1>
+    {% if ml_monitoring_url %}
+    <a class="button-link secondary-link" href="{{ ml_monitoring_url }}">Мониторинг</a>
+    {% endif %}
   </header>
 
   <section class="panel ml-active" aria-labelledby="ml-active-title">
@@ -21,15 +24,6 @@
       <span class="status off">Сервис недоступен</span>
       {% endif %}
     </div>
-    {% if model_test %}
-    <div class="ml-evaluation">
-      <p id="ml-test-label">{{ 'Тестовая выборка TU Wien' if experimental else 'Тестовая выборка' }}</p>
-      <dl class="ml-test-metrics" aria-labelledby="ml-test-label">
-        <div><dt>Загрязнение найдено</dt><dd>{{ model_test.detected }} <span>из {{ model_test.contaminated }}</span></dd></div>
-        <div><dt>Ложные тревоги</dt><dd>{{ model_test.false_alarms }} <span>из {{ model_test.clean }}</span></dd></div>
-      </dl>
-    </div>
-    {% endif %}
   </section>
 
   <section class="panel ml-data" aria-labelledby="ml-data-title">

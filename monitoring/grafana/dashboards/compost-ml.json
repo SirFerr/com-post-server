@@ -1,0 +1,93 @@
+{
+  "uid": "compost-ml",
+  "title": "ComPost ML · Работа сервиса",
+  "tags": ["compost", "ml"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "time": {"from": "now-1h", "to": "now"},
+  "panels": [
+    {
+      "id": 1,
+      "title": "Готовность ML",
+      "type": "stat",
+      "datasource": {"type": "prometheus", "uid": "compost-prometheus"},
+      "gridPos": {"x": 0, "y": 0, "w": 8, "h": 4},
+      "targets": [
+        {"refId": "A", "expr": "min(probe_success{job=\"health-http\",component=\"ml-service\"})", "instant": true, "range": false}
+      ],
+      "fieldConfig": {"defaults": {"mappings": [
+        {"type": "value", "options": {"0": {"text": "Недоступен", "color": "red"}, "1": {"text": "Готов", "color": "green"}}}
+      ]}, "overrides": []},
+      "options": {"graphMode": "none", "colorMode": "value", "textMode": "value"}
+    },
+    {
+      "id": 2,
+      "title": "Запросы на анализ",
+      "type": "stat",
+      "datasource": {"type": "prometheus", "uid": "compost-prometheus"},
+      "gridPos": {"x": 8, "y": 0, "w": 8, "h": 4},
+      "targets": [
+        {"refId": "A", "expr": "sum(increase(compost_ml_analysis_results_total{service=\"ml-service\"}[$__range]))", "instant": true, "range": false}
+      ],
+      "fieldConfig": {"defaults": {"unit": "short", "decimals": 0}, "overrides": []},
+      "options": {"graphMode": "none", "colorMode": "none"}
+    },
+    {
+      "id": 3,
+      "title": "Ошибки анализа",
+      "type": "stat",
+      "datasource": {"type": "prometheus", "uid": "compost-prometheus"},
+      "gridPos": {"x": 16, "y": 0, "w": 8, "h": 4},
+      "targets": [
+        {"refId": "A", "expr": "sum(increase(compost_ml_analysis_results_total{service=\"ml-service\",result=\"ERROR\"}[$__range]))", "instant": true, "range": false}
+      ],
+      "fieldConfig": {"defaults": {"unit": "short", "decimals": 0, "thresholds": {
+        "mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "red", "value": 1}]
+      }}, "overrides": []},
+      "options": {"graphMode": "none", "colorMode": "value"}
+    },
+    {
+      "id": 4,
+      "title": "Запросы в минуту",
+      "type": "timeseries",
+      "datasource": {"type": "prometheus", "uid": "compost-prometheus"},
+      "gridPos": {"x": 0, "y": 4, "w": 12, "h": 8},
+      "targets": [
+        {"refId": "A", "legendFormat": "Запросы на анализ", "expr": "60 * sum(rate(compost_ml_analysis_results_total{service=\"ml-service\"}[$__rate_interval]))"},
+        {"refId": "B", "legendFormat": "HTTP {{status}}", "expr": "60 * sum by (status) (rate(compost_http_requests_total{service=\"ml-service\",method=\"POST\",path=\"/analyze\",status=~\"[45]..\"}[$__rate_interval]))"}
+      ],
+      "fieldConfig": {"defaults": {"unit": "short", "min": 0, "custom": {"lineWidth": 2, "fillOpacity": 10, "showPoints": "never"}}, "overrides": []},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}}
+    },
+    {
+      "id": 5,
+      "title": "Время ответа",
+      "type": "timeseries",
+      "datasource": {"type": "prometheus", "uid": "compost-prometheus"},
+      "gridPos": {"x": 12, "y": 4, "w": 12, "h": 8},
+      "targets": [
+        {"refId": "A", "legendFormat": "Медиана", "expr": "histogram_quantile(0.50, sum by (le) (rate(compost_ml_analysis_duration_seconds_bucket{service=\"ml-service\"}[$__rate_interval])))"},
+        {"refId": "B", "legendFormat": "p95", "expr": "histogram_quantile(0.95, sum by (le) (rate(compost_ml_analysis_duration_seconds_bucket{service=\"ml-service\"}[$__rate_interval])))"}
+      ],
+      "fieldConfig": {"defaults": {"unit": "s", "min": 0, "custom": {"lineWidth": 2, "showPoints": "never"}}, "overrides": []},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}}
+    },
+    {
+      "id": 6,
+      "title": "Результаты анализа в минуту",
+      "type": "timeseries",
+      "datasource": {"type": "prometheus", "uid": "compost-prometheus"},
+      "gridPos": {"x": 0, "y": 12, "w": 24, "h": 8},
+      "targets": [
+        {"refId": "A", "legendFormat": "Чисто", "expr": "60 * sum(rate(compost_ml_analysis_results_total{service=\"ml-service\",result=\"LIKELY_VALID\"}[$__rate_interval]))"},
+        {"refId": "B", "legendFormat": "Загрязнение", "expr": "60 * sum(rate(compost_ml_analysis_results_total{service=\"ml-service\",result=\"LIKELY_INVALID\"}[$__rate_interval]))"},
+        {"refId": "C", "legendFormat": "Ручная проверка", "expr": "60 * sum(rate(compost_ml_analysis_results_total{service=\"ml-service\",result=\"NEEDS_MANUAL_REVIEW\"}[$__rate_interval]))"},
+        {"refId": "D", "legendFormat": "Ошибка анализа", "expr": "60 * sum(rate(compost_ml_analysis_results_total{service=\"ml-service\",result=\"ERROR\"}[$__rate_interval]))"}
+      ],
+      "fieldConfig": {"defaults": {"unit": "short", "min": 0, "custom": {"lineWidth": 2, "showPoints": "never"}}, "overrides": []},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}}
+    }
+  ]
+}

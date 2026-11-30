@@ -31,12 +31,6 @@
 .ml-workspace h2 { margin: 0; font-size: 1.18rem; }
 .ml-card-title { flex-wrap: wrap; }
 .ml-model-name { overflow-wrap: anywhere; }
-.ml-evaluation { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
-.ml-evaluation p { margin: 0 0 8px; color: var(--muted); font-size: .78rem; }
-.ml-test-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 18px; margin: 0; }
-.ml-test-metrics dt { color: var(--muted); font-size: .86rem; }
-.ml-test-metrics dd { margin: 2px 0 0; font-weight: 750; font-size: 1.3rem; font-variant-numeric: tabular-nums; }
-.ml-test-metrics dd span { color: var(--muted); font-size: .9rem; font-weight: 500; }
 .ml-records { list-style: none; margin: 14px 0 0; padding: 0; }
 .ml-records li { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(10rem, auto); align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
 .ml-records li:last-child { padding-bottom: 0; }

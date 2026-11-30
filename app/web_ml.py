@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .database import get_db
-from .domain.ml import MLTestCounts
 from .ml_dataset import freeze_dataset_version, training_readiness
 from .models import (
     AccessSession, Composter, DatasetVersion, MLDatasetPhotoArchive, MLDatasetSample,
@@ -29,36 +28,10 @@ def page_context(request: Request, actor: User, **values) -> dict:
     return {"actor": actor, "csrf_token": web_csrf_token(request), **values}
 
 
-def active_model_test(db: Session, service_status: dict) -> MLTestCounts | None:
-    if service_status.get("status") != "ok":
-        return None
-    try:
-        if service_status.get("experimental"):
-            return MLTestCounts.model_validate(service_status.get("test_counts"))
-        prefix = "trained-"
-        model = service_status.get("model")
-        if not isinstance(model, str) or not model.startswith(prefix):
-            return None
-        run = db.get(ModelTrainingRun, model.removeprefix(prefix))
-        report = json.loads(run.metrics or "{}") if run else None
-        metrics = report.get("image_metrics") if isinstance(report, dict) else None
-        if not isinstance(metrics, dict) or metrics.get("split") != "test":
-            return None
-        contaminated = metrics["contaminated_images"]
-        clean = metrics["clean_images"]
-        return MLTestCounts(
-            contaminated=contaminated,
-            clean=clean,
-            detected=round(contaminated * metrics["contamination_image_recall"]),
-            false_alarms=round(clean * metrics["clean_image_false_positive_rate"]),
-        )
-    except (KeyError, TypeError, ValueError, OverflowError):
-        return None
-
-
 @router.get("/ml")
 def ml_page(request: Request, db: Session = Depends(get_db), actor: User = Depends(web_current_user)):
     require_role(actor, Role.ADMIN)
+    settings = get_settings()
     versions = list(db.scalars(select(DatasetVersion).order_by(DatasetVersion.version.desc())).all())
     version_readiness = [
         {"version": row, "readiness": training_readiness(json.loads(row.manifest))}
@@ -72,7 +45,7 @@ def ml_page(request: Request, db: Session = Depends(get_db), actor: User = Depen
         and json.loads(run.metrics or "{}").get("production_eligible")
     }
     try:
-        response = httpx.get(f"{get_settings().ml_service_url.rstrip('/')}/health", timeout=0.35, trust_env=False)
+        response = httpx.get(f"{settings.ml_service_url.rstrip('/')}/health", timeout=0.35, trust_env=False)
         response.raise_for_status()
         service_status = response.json()
         if not isinstance(service_status, dict):
@@ -90,7 +63,7 @@ def ml_page(request: Request, db: Session = Depends(get_db), actor: User = Depen
             runs=runs,
             publishable_run_ids=publishable_run_ids,
             service_status=service_status,
-            model_test=active_model_test(db, service_status),
+            ml_monitoring_url=settings.ml_monitoring_url,
         ),
     )
 

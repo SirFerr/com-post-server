@@ -2,7 +2,6 @@ import io
 import json
 import hashlib
 import hmac
-import httpx
 import jwt
 import pytest
 from unittest.mock import Mock
@@ -213,27 +212,15 @@ def test_ml_dataset_page_and_manifest_include_reviewed_photos(ml_client):
         assert all(row["review_id"] != "review:reviewed-ml-review" for row in build_dataset_manifest(db)["samples"])
 
 
-def test_ml_page_shows_test_counts_for_the_active_model(ml_client, monkeypatch):
+def test_ml_page_links_to_service_monitoring(ml_client, monkeypatch):
     assert ml_client.post(
         "/web/login", data={"email": "admin@example.com", "password": "Password1!"}, follow_redirects=False,
     ).status_code == 303
-    status = {
-        "status": "ok", "model": "compost-rt-detr-v1", "experimental": True,
-        "test_counts": {"detected": 91, "contaminated": 94, "false_alarms": 15, "clean": 28},
-    }
-    monkeypatch.setattr(
-        web_ml.httpx, "get", lambda url, **_: httpx.Response(200, json=status, request=httpx.Request("GET", url)),
-    )
+    monkeypatch.setattr(get_settings(), "ml_monitoring_url", "http://localhost:3000/d/compost-ml")
     page = ml_client.get("/web/ml")
     assert page.status_code == 200
-    assert "Тестовая выборка TU Wien" in page.text
-    assert "91 <span>из 94</span>" in page.text
-    assert "15 <span>из 28</span>" in page.text
-
-    status.update(model="color-heuristic-v1", experimental=False, test_counts=None)
-    page = ml_client.get("/web/ml")
-    assert "color-heuristic-v1" in page.text
-    assert "Ложные тревоги" not in page.text
+    assert 'href="http://localhost:3000/d/compost-ml"' in page.text
+    assert "Тестовая выборка" not in page.text
 
 
 def test_ml_training_action_targets_the_ready_version(ml_client):

@@ -106,7 +106,9 @@ services:
   ml-console:
     build: .
     command: ["uvicorn", "app.ml_web_service:app", "--host", "0.0.0.0", "--port", "8000"]
-    environment: *web-environment
+    environment:
+      <<: *web-environment
+      ML_MONITORING_URL: ${ML_MONITORING_URL:-http://localhost:3000/d/compost-ml}
     ports: ["127.0.0.1:8300:8000"]
     depends_on:
       api: {condition: service_healthy}

@@ -1,5 +1,8 @@
+from datetime import datetime, timedelta, timezone
+
 from app.database import SessionLocal
-from app.models import Role, User
+from app.models import AuditLog, Role, User
+from sqlalchemy import select
 
 
 def test_access_management_is_separate_and_reauthenticates(client, accounts_client):
@@ -15,7 +18,6 @@ def test_access_management_is_separate_and_reauthenticates(client, accounts_clie
 
     path = "/web/users/user-1/role"
     assert client.post(path).status_code == 404
-    assert accounts_client.post("/web/users/user-1/block").status_code == 404
     assert "Сохранить роль" in accounts_client.get("/web/users/user-1").text
     csrf = accounts_client.cookies["compost_accounts_csrf"]
     data = {"role": "MODERATOR", "current_password": admin["password"], "csrf_token": csrf}
@@ -27,19 +29,65 @@ def test_access_management_is_separate_and_reauthenticates(client, accounts_clie
         "/web/users/admin-1/role", data=data, follow_redirects=False,
     ).headers["location"].endswith("error=last-admin")
 
+    block_path = "/web/users/user-1/block"
+    default_form = {"blocked": "true", "current_password": admin["password"]}
+    accounts_form = {**default_form, "csrf_token": csrf}
+    main_form = {**default_form, "csrf_token": client.cookies["compost_csrf"]}
+    assert f'action="{block_path}"' not in accounts_client.get("/web/users/user-1").text
+    assert accounts_client.post(block_path, data=accounts_form).status_code == 403
+    assert f'action="{block_path}"' in client.get("/web/users/user-1").text
+    assert client.post(block_path, data=main_form, follow_redirects=False).status_code == 303
+    assert client.post(block_path, data={**main_form, "blocked": "false"}, follow_redirects=False).status_code == 303
+
     mobile = client.post("/auth/login", json={"email": "user@example.com", "password": admin["password"]}).json()
+    admin_mobile = client.post("/auth/login", json=admin).json()
+    admin_headers = {"Authorization": f"Bearer {admin_mobile['access_token']}"}
     assert accounts_client.post(path, data=data, follow_redirects=False).status_code == 303
     assert client.post("/auth/refresh", json={"refresh_token": mobile["refresh_token"]}).status_code == 401
+    assert f'action="{block_path}"' not in client.get("/web/users/user-1").text
+    assert f'action="{block_path}"' in accounts_client.get("/web/users/user-1").text
+    assert accounts_client.post(block_path, data={**accounts_form, "csrf_token": main_form["csrf_token"]}).status_code == 403
+    assert accounts_client.post(
+        block_path, data={**accounts_form, "current_password": "incorrect"}, follow_redirects=False,
+    ).headers["location"].endswith("error=password")
+    assert accounts_client.post("/web/users/admin-1/block", data=accounts_form).status_code == 409
     for blocked in (True, False):
-        assert client.post(
-            "/web/users/user-1/block",
-            data={"blocked": str(blocked).lower(), "current_password": admin["password"], "csrf_token": client.cookies["compost_csrf"]},
-            follow_redirects=False,
+        assert client.post(block_path, data={**main_form, "blocked": blocked}).status_code == 403
+        assert client.patch(
+            "/admin/users/user-1", headers=admin_headers, json={"is_blocked": blocked, "current_password": admin["password"]},
+        ).status_code == 403
+        assert accounts_client.post(
+            block_path, data={**accounts_form, "blocked": blocked}, follow_redirects=False,
         ).status_code == 303
+        staff_login = {"email": "user@example.com", "password": admin["password"]}
+        assert client.post(
+            "/web/login", data=staff_login, follow_redirects=False,
+        ).status_code == (401 if blocked else 303)
         with SessionLocal() as db:
             user = db.get(User, "user-1")
             assert user.role == Role.MODERATOR
             assert user.is_blocked == blocked
+
+
+def test_temporary_staff_block_expires_on_web_login(client, accounts_client):
+    admin = {"email": "admin@example.com", "password": "Password1!"}
+    assert accounts_client.post("/web/login", data=admin, follow_redirects=False).status_code == 303
+    path = "/web/users/mod-1/block"
+    future = datetime.now(timezone.utc) + timedelta(hours=1)
+    data = {
+        "blocked": "true", "ban_reason": "Проверка", "ban_until": future.isoformat(),
+        "current_password": admin["password"], "csrf_token": accounts_client.cookies["compost_accounts_csrf"],
+    }
+    assert accounts_client.post(path, data=data, follow_redirects=False).status_code == 303
+    moderator = {**admin, "email": "moderator@example.com"}
+    assert client.post("/web/login", data=moderator, follow_redirects=False).status_code == 401
+    with SessionLocal() as db:
+        db.get(User, "mod-1").ban_until = datetime.now(timezone.utc) - timedelta(minutes=1)
+        db.commit()
+    assert client.post("/web/login", data=moderator, follow_redirects=False).status_code == 303
+    with SessionLocal() as db:
+        assert not db.get(User, "mod-1").is_blocked
+        assert db.scalar(select(AuditLog).where(AuditLog.entity_id == "mod-1", AuditLog.action == "USER_BAN_EXPIRED"))
 
 
 def test_create_staff_then_change_own_password(client, accounts_client):

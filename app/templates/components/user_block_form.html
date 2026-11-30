@@ -1,0 +1,15 @@
+<details class="panel compact-details">
+  <summary><strong>{{ 'Разблокировать' if user.is_blocked else 'Заблокировать' }}</strong></summary>
+  <form method="post" action="/web/users/{{ user.id }}/block" class="form-grid details-body">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="blocked" value="{{ 'false' if user.is_blocked else 'true' }}">
+    {% if not user.is_blocked %}
+    <label>Причина<input name="ban_reason" maxlength="255"></label>
+    <label>Блокировка до (UTC)<input name="ban_until" type="datetime-local"></label>
+    {% elif user.ban_reason %}
+    <p class="muted">{{ user.ban_reason }}</p>
+    {% endif %}
+    <label>Текущий пароль<input name="current_password" type="password" maxlength="128" required autocomplete="current-password"></label>
+    <button class="{{ 'secondary' if user.is_blocked else 'danger' }}">{{ 'Разблокировать' if user.is_blocked else 'Заблокировать' }}</button>
+  </form>
+</details>

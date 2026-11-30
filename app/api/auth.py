@@ -24,6 +24,7 @@ def login(data: LoginRequest, db: Session = Depends(get_db)):
     user = db.scalar(select(User).where(User.email == data.email.lower(), User.deleted_at.is_(None)))
     if not user or not verify_password(data.password, user.password_hash):
         raise HTTPException(401, "Invalid credentials")
+    refresh_expired_ban(user, db)
     access_token, refresh_token = create_auth_session(user, db, data.device_name)
     return {"access_token": access_token, "refresh_token": refresh_token, "token_type": "bearer", "role": user.role}
 

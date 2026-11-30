@@ -4,7 +4,7 @@ from pydantic import EmailStr, TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
 
 from .database import get_db
-from .domain.accounts import create_staff, set_user_role
+from .domain.accounts import create_staff, set_user_block, set_user_role
 from .domain.scores import adjust_user_score
 from .models import Role, User, UserScore
 from .schemas import validate_password_strength
@@ -90,6 +90,22 @@ def account_detail(
         "actor": actor, "csrf_token": web_csrf_token(request), "user": user,
         "roles": ROLE_LABELS, "score": score, "error": error,
     })
+
+
+@router.post("/users/{user_id}/block")
+def change_staff_block(
+    request: Request, user_id: str, blocked: bool = Form(), ban_reason: str = Form("", max_length=255),
+    ban_until: str = Form(""), current_password: str = Form(max_length=128), csrf_token: str = Form(),
+    db: Session = Depends(get_db), actor: User = Depends(web_current_user),
+):
+    csrf(request, csrf_token)
+    require_role(actor, Role.ADMIN)
+    url = f"/web/users/{user_id}"
+    if not verify_password(current_password, actor.password_hash):
+        return RedirectResponse(f"{url}?error=password", 303)
+    set_user_block(db, actor, user_id, blocked=blocked, reason=ban_reason, until=ban_until, staff_only=True)
+    db.commit()
+    return RedirectResponse(url, 303)
 
 
 @router.post("/users/{user_id}/role")

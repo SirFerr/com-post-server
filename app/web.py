@@ -13,6 +13,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
+from .api.dependencies import refresh_expired_ban
 from .database import get_db
 from .domain.accounts import change_own_password, set_user_block
 from .domain.moderation import resolve_stored_violation
@@ -123,9 +124,13 @@ def login_page(request: Request, password_changed: bool = Query(False)):
 def login_submit(request: Request, email: str = Form(), password: str = Form(), db: Session = Depends(get_db)):
     console = request.app.state.web_console
     user = db.scalar(select(User).where(User.email == email.lower(), User.deleted_at.is_(None)))
-    if not user or not verify_password(password, user.password_hash) or user.role == Role.USER or user.is_blocked or (
-        console.audience and user.role != Role.ADMIN
-    ):
+    valid_credentials = (
+        user is not None and verify_password(password, user.password_hash) and user.role != Role.USER
+        and (not console.audience or user.role == Role.ADMIN)
+    )
+    if valid_credentials:
+        refresh_expired_ban(user, db)
+    if not valid_credentials or user.is_blocked:
         return templates.TemplateResponse(
             request, "login.html", {"console": console, "error": "Неверные данные или у аккаунта нет доступа к панели"},
             status_code=401,

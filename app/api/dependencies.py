@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 
 from fastapi import HTTPException
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from ..models import User
@@ -14,11 +15,15 @@ def refresh_expired_ban(user: User, db: Session) -> None:
     if ban_until.tzinfo is None:
         ban_until = ban_until.replace(tzinfo=timezone.utc)
     if ban_until <= datetime.now(timezone.utc):
-        user.is_blocked = False
-        user.ban_reason = None
-        user.ban_until = None
-        audit(db, None, "user", user.id, "USER_BAN_EXPIRED")
-        db.commit()
+        changed = db.execute(
+            update(User).where(User.id == user.id, User.is_blocked.is_(True), User.ban_until == user.ban_until)
+            .values(is_blocked=False, ban_reason=None, ban_until=None)
+        )
+        if changed.rowcount:
+            audit(db, None, "user", user.id, "USER_BAN_EXPIRED")
+            db.commit()
+        else:
+            db.refresh(user)
 
 
 def require_container_access(user: User, db: Session) -> None:

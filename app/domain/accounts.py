@@ -34,10 +34,15 @@ def _lock_access_target(db: Session, actor: User, user_id: str) -> tuple[User, d
 
 def set_user_block(
     db: Session, actor: User, user_id: str, *, blocked: bool | None, reason: str | None, until: str | None,
+    staff_only: bool = False,
 ) -> User:
     target, _ = _lock_access_target(db, actor, user_id)
     if blocked is None:
         return target
+    if staff_only and target.role == Role.USER:
+        raise HTTPException(403, "Блокировка пользователей доступна в основной админке")
+    if not staff_only and target.role != Role.USER:
+        raise HTTPException(403, "Блокировка сотрудников доступна в панели «Учётные записи»")
     if blocked and actor.id == target.id:
         raise HTTPException(409, "Нельзя заблокировать свою учётную запись")
     try:

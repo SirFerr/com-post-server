@@ -21,6 +21,9 @@
       <button>Сохранить роль</button>
     </form>
   </section>
+  {% if user.role.value != 'USER' and user.id != actor.id %}
+    {% include "components/user_block_form.html" %}
+  {% endif %}
   <details class="panel compact-details">
     <summary><strong>Баланс</strong><span>{{ score.points if score else 0 }} баллов</span></summary>
     <form method="post" action="/web/users/{{ user.id }}/score" class="form-grid details-body">

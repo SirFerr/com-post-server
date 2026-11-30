@@ -123,9 +123,9 @@ def user_from_token(token: str, db: Session) -> User:
         payload = jwt.decode(token, get_settings().jwt_secret, algorithms=["HS256"])
         user_id = payload["sub"]
     except jwt.ExpiredSignatureError:
-        raise HTTPException(401, "Access token expired")
+        raise HTTPException(401, "Access token expired") from None
     except (jwt.PyJWTError, KeyError):
-        raise HTTPException(401, "Invalid access token")
+        raise HTTPException(401, "Invalid access token") from None
     user = db.get(User, user_id)
     if not user or user.deleted_at is not None:
         raise HTTPException(401, "User not found")

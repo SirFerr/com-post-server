@@ -23,9 +23,9 @@ def validated_image(file: UploadFile) -> tuple[bytes, str]:
                 raise HTTPException(413, "Image resolution exceeds the allowed limit")
             image.verify()
     except Image.DecompressionBombError:
-        raise HTTPException(413, "Image resolution exceeds the allowed limit")
+        raise HTTPException(413, "Image resolution exceeds the allowed limit") from None
     except (UnidentifiedImageError, OSError, ValueError):
-        raise HTTPException(422, "Image is corrupted or unsupported")
+        raise HTTPException(422, "Image is corrupted or unsupported") from None
     return payload, {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}[image_format]
 
 

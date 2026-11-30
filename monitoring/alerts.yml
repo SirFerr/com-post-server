@@ -13,6 +13,18 @@ groups:
         labels: {severity: critical}
         annotations:
           summary: "Health probe failed: {{ $labels.component }}"
+      - alert: CompostHighServerErrorRate
+        expr: |
+          (
+            sum by (service) (increase(compost_http_requests_total{service=~"api|web",status=~"5.."}[5m]))
+            / sum by (service) (increase(compost_http_requests_total{service=~"api|web"}[5m]))
+          ) > 0.05
+          and on (service)
+          sum by (service) (increase(compost_http_requests_total{service=~"api|web"}[5m])) >= 20
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "More than 5% of requests return 5xx: {{ $labels.service }}"
       - alert: CompostOutboxBacklog
         expr: compost_outbox_pending{service="api"} > 100
         for: 10m

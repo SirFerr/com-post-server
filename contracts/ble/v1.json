@@ -1,0 +1,159 @@
+{
+  "version": 1,
+  "secret": "compost-ble-v1-test-key-000000000000",
+  "uuids": {
+    "service": "7d2f0001-7b0b-4d46-9b18-5fb29f52a001",
+    "command": "7d2f0002-7b0b-4d46-9b18-5fb29f52a001",
+    "response": "7d2f0003-7b0b-4d46-9b18-5fb29f52a001",
+    "provision": "7d2f0004-7b0b-4d46-9b18-5fb29f52a001",
+    "reset": "7d2f0005-7b0b-4d46-9b18-5fb29f52a001"
+  },
+  "timingCases": [
+    {
+      "name": "valid",
+      "issuedAt": 1700000000,
+      "expiresAt": 1700000060,
+      "now": 1700000000,
+      "replayed": false,
+      "expected": "ACCEPT"
+    },
+    {
+      "name": "at_expiry",
+      "issuedAt": 1700000000,
+      "expiresAt": 1700000060,
+      "now": 1700000060,
+      "replayed": false,
+      "expected": "ACCEPT"
+    },
+    {
+      "name": "expired",
+      "issuedAt": 1700000000,
+      "expiresAt": 1700000060,
+      "now": 1700000061,
+      "replayed": false,
+      "expected": "EXPIRED"
+    },
+    {
+      "name": "max_lifetime",
+      "issuedAt": 1700000000,
+      "expiresAt": 1700000120,
+      "now": 1700000000,
+      "replayed": false,
+      "expected": "ACCEPT"
+    },
+    {
+      "name": "too_long",
+      "issuedAt": 1700000000,
+      "expiresAt": 1700000121,
+      "now": 1700000000,
+      "replayed": false,
+      "expected": "EXPIRED"
+    },
+    {
+      "name": "empty_lifetime",
+      "issuedAt": 1700000000,
+      "expiresAt": 1700000000,
+      "now": 1700000000,
+      "replayed": false,
+      "expected": "EXPIRED"
+    },
+    {
+      "name": "future_boundary",
+      "issuedAt": 1700000000,
+      "expiresAt": 1700000060,
+      "now": 1699999985,
+      "replayed": false,
+      "expected": "ACCEPT"
+    },
+    {
+      "name": "too_far_in_future",
+      "issuedAt": 1700000000,
+      "expiresAt": 1700000060,
+      "now": 1699999984,
+      "replayed": false,
+      "expected": "EXPIRED"
+    },
+    {
+      "name": "repeat",
+      "issuedAt": 1700000000,
+      "expiresAt": 1700000060,
+      "now": 1700000001,
+      "replayed": true,
+      "expected": "REPLAY_DETECTED"
+    }
+  ],
+  "vectors": [
+    {
+      "command": {
+        "v": 1,
+        "commandId": "00000000000000000000000000000001",
+        "composterId": "be742b76-bc7f-4fb1-8428-18d652f186d8",
+        "sessionId": "9a909f42-0719-4b4e-a33b-429a6273bba9",
+        "action": "OPEN",
+        "issuedAt": 1700000000,
+        "expiresAt": 1700000060,
+        "nonce": "AAAAAAAAAAAAAAA1",
+        "signature": "51d3ca6adc6af9371ab05002a2fc48def2377e9ce0857429a31ad40d9b84f176"
+      },
+      "commandCanonical": "{\"action\":\"OPEN\",\"commandId\":\"00000000000000000000000000000001\",\"composterId\":\"be742b76-bc7f-4fb1-8428-18d652f186d8\",\"expiresAt\":1700000060,\"issuedAt\":1700000000,\"nonce\":\"AAAAAAAAAAAAAAA1\",\"sessionId\":\"9a909f42-0719-4b4e-a33b-429a6273bba9\",\"v\":1}",
+      "response": {
+        "v": 1,
+        "commandId": "00000000000000000000000000000001",
+        "deviceId": "composter-contract-01",
+        "state": "OPEN",
+        "status": "SUCCESS",
+        "signature": "90a20274157640ad8b157051423dec4170b3df2cd667f5d4ecbbb0a0a90f3421",
+        "message": null
+      },
+      "responseCanonical": "{\"commandId\":\"00000000000000000000000000000001\",\"deviceId\":\"composter-contract-01\",\"state\":\"OPEN\",\"status\":\"SUCCESS\",\"v\":1}"
+    },
+    {
+      "command": {
+        "v": 1,
+        "commandId": "00000000000000000000000000000002",
+        "composterId": "be742b76-bc7f-4fb1-8428-18d652f186d8",
+        "sessionId": "9a909f42-0719-4b4e-a33b-429a6273bba9",
+        "action": "CLOSE",
+        "issuedAt": 1700000000,
+        "expiresAt": 1700000060,
+        "nonce": "AAAAAAAAAAAAAAA2",
+        "signature": "c8c880a4394aab936bec10773a9688b0592d25006701ce4ee2bbb9a59a6e6f79"
+      },
+      "commandCanonical": "{\"action\":\"CLOSE\",\"commandId\":\"00000000000000000000000000000002\",\"composterId\":\"be742b76-bc7f-4fb1-8428-18d652f186d8\",\"expiresAt\":1700000060,\"issuedAt\":1700000000,\"nonce\":\"AAAAAAAAAAAAAAA2\",\"sessionId\":\"9a909f42-0719-4b4e-a33b-429a6273bba9\",\"v\":1}",
+      "response": {
+        "v": 1,
+        "commandId": "00000000000000000000000000000002",
+        "deviceId": "composter-contract-01",
+        "state": "CLOSED",
+        "status": "SUCCESS",
+        "signature": "bcba1c8d519ec15162d3493a27250fe358e74c77f74370ef041fe2615160b89d",
+        "message": null
+      },
+      "responseCanonical": "{\"commandId\":\"00000000000000000000000000000002\",\"deviceId\":\"composter-contract-01\",\"state\":\"CLOSED\",\"status\":\"SUCCESS\",\"v\":1}"
+    },
+    {
+      "command": {
+        "v": 1,
+        "commandId": "00000000000000000000000000000003",
+        "composterId": "be742b76-bc7f-4fb1-8428-18d652f186d8",
+        "sessionId": "9a909f42-0719-4b4e-a33b-429a6273bba9",
+        "action": "PROVE",
+        "issuedAt": 1700000000,
+        "expiresAt": 1700000060,
+        "nonce": "AAAAAAAAAAAAAAA3",
+        "signature": "0306c7c59ff352246225b8fbdc89092512651e585b3a4607ecaa8d2434283de3"
+      },
+      "commandCanonical": "{\"action\":\"PROVE\",\"commandId\":\"00000000000000000000000000000003\",\"composterId\":\"be742b76-bc7f-4fb1-8428-18d652f186d8\",\"expiresAt\":1700000060,\"issuedAt\":1700000000,\"nonce\":\"AAAAAAAAAAAAAAA3\",\"sessionId\":\"9a909f42-0719-4b4e-a33b-429a6273bba9\",\"v\":1}",
+      "response": {
+        "v": 1,
+        "commandId": "00000000000000000000000000000003",
+        "deviceId": "composter-contract-01",
+        "state": "CLOSED",
+        "status": "PROXIMITY_CONFIRMED",
+        "signature": "89970d63bfa4ad3a579879b75a286bffa56ce3911d87c065f45ec15da90d5e56",
+        "message": null
+      },
+      "responseCanonical": "{\"commandId\":\"00000000000000000000000000000003\",\"deviceId\":\"composter-contract-01\",\"state\":\"CLOSED\",\"status\":\"PROXIMITY_CONFIRMED\",\"v\":1}"
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 """Liveness, dependency readiness and internal metrics endpoints."""
-import urllib.request
+import httpx
 from datetime import datetime, timezone
 
 import boto3
@@ -50,16 +50,15 @@ def health_ready():
             checks[name] = "ok"
         except Exception:
             checks[name] = "unavailable"
-    try:
-        with urllib.request.urlopen(f"{settings.ml_service_url.rstrip('/')}/health", timeout=2) as response:
-            checks["ml"] = "ok" if response.status == 200 else "unavailable"
-    except Exception:
-        checks["ml"] = "unavailable"
-    try:
-        with urllib.request.urlopen(f"{settings.media_service_url.rstrip('/')}/health/ready", timeout=2) as response:
-            checks["photos"] = "ok" if response.status == 200 else "unavailable"
-    except Exception:
-        checks["photos"] = "unavailable"
+    for name, base_url, path in (
+        ("ml", settings.ml_service_url, "/health"),
+        ("photos", settings.media_service_url, "/health/ready"),
+    ):
+        try:
+            with httpx.stream("GET", base_url.rstrip("/") + path, timeout=2, trust_env=False) as response:
+                checks[name] = "ok" if response.status_code == 200 else "unavailable"
+        except (httpx.HTTPError, httpx.InvalidURL):
+            checks[name] = "unavailable"
     if any(value != "ok" for value in checks.values()):
         return JSONResponse({"status": "not_ready", "checks": checks}, status_code=503)
     return {"status": "ready", "checks": checks}

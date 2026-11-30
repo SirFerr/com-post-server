@@ -8,7 +8,8 @@ import json
 import os
 import shutil
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 from PIL import Image
@@ -51,7 +52,8 @@ CONTAMINANT_CATEGORY_NAMES = {
 
 def _safe_relative_path(value: str) -> Path:
     parts = PurePosixPath(value.replace("\\", "/")).parts
-    if not parts or any(part in {"", ".", ".."} for part in parts):
+    if (not parts or PurePosixPath(value).is_absolute() or PureWindowsPath(value).anchor
+            or any(part in {".", ".."} or ":" in part for part in parts)):
         raise ValueError(f"Unsafe TACO image path: {value!r}")
     return Path(*parts)
 
@@ -63,10 +65,14 @@ def _split_for(value: str) -> str:
 
 
 def _download(url: str, destination: Path) -> None:
+    parsed = urlsplit(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username is not None:
+        raise ValueError("TACO download URL must use HTTP(S) without credentials")
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_suffix(destination.suffix + ".part")
     request = Request(url, headers={"User-Agent": USER_AGENT})
-    with urlopen(request, timeout=60) as response, temporary.open("wb") as output:
+    # The URL scheme is restricted to HTTP(S) above.
+    with urlopen(request, timeout=60) as response, temporary.open("wb") as output:  # nosec B310
         shutil.copyfileobj(response, output)
     temporary.replace(destination)
 

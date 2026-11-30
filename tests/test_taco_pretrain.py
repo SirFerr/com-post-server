@@ -35,6 +35,7 @@ def test_prepare_taco_dataset_maps_all_categories_to_contamination(tmp_path):
     assert "0: contamination" in (output / "data.yaml").read_text(encoding="utf-8")
 
 
-def test_taco_paths_cannot_escape_source_directory():
+@pytest.mark.parametrize("path", ["../outside.jpg", "/outside.jpg", "C:/outside.jpg", "C:outside.jpg", r"\outside.jpg"])
+def test_taco_paths_cannot_escape_source_directory(path):
     with pytest.raises(ValueError):
-        _safe_relative_path("../outside.jpg")
+        _safe_relative_path(path)

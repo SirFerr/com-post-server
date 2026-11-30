@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -10,7 +11,7 @@ class Settings(BaseSettings):
     jwt_ttl_minutes: int = 1_440
     refresh_ttl_days: int = 30
     web_session_ttl_days: int = 30
-    command_ttl_seconds: int = 60
+    command_ttl_seconds: int = Field(default=60, ge=1, le=120)
     s3_endpoint: str = "http://minio:9000"
     s3_public_endpoint: str = "http://192.168.1.212:9000"
     s3_access_key: str = "minioadmin"

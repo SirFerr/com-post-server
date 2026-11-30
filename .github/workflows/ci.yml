@@ -24,6 +24,23 @@ jobs:
         env:
           DATABASE_URL: sqlite:///./migration-check.db
 
+  production-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate deployment definitions
+        run: |
+          docker compose --env-file .env.production.example -f docker-compose.prod.yml config -q
+          ALERT_WEBHOOK_FILE=./monitoring/alertmanager.yml docker compose --env-file .env.production.example -f docker-compose.prod.yml -f docker-compose.alerting.yml config -q
+          sh -n deploy/backup.sh
+          sh -n deploy/verify-backup.sh
+      - name: Validate Prometheus and Alertmanager configurations
+        run: |
+          compose() { docker compose --env-file .env.production.example -f docker-compose.prod.yml "$@"; }
+          compose run --rm --no-deps --entrypoint /bin/promtool prometheus check config /etc/prometheus/prometheus.yml
+          compose run --rm --no-deps --entrypoint /bin/amtool alertmanager check-config /etc/alertmanager/alertmanager.yml
+          ALERT_WEBHOOK_FILE=./monitoring/alertmanager.yml docker compose --env-file .env.production.example -f docker-compose.prod.yml -f docker-compose.alerting.yml run --rm --no-deps --entrypoint /bin/amtool alertmanager check-config /etc/alertmanager/alertmanager.yml
+
   postgres:
     runs-on: ubuntu-latest
     services:

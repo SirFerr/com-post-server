@@ -2,6 +2,11 @@ global:
   scrape_interval: 15s
   evaluation_interval: 15s
 
+alerting:
+  alertmanagers:
+    - file_sd_configs:
+        - files: [/etc/prometheus/alertmanager-targets*.yml]
+
 rule_files:
   - /etc/prometheus/alerts.yml
 

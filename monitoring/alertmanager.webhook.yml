@@ -1,0 +1,14 @@
+route:
+  receiver: on-call
+  group_by: [alertname, severity]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+receivers:
+  - name: on-call
+    webhook_configs:
+      - url_file: /run/secrets/compost_alert_webhook
+        send_resolved: true
+        http_config:
+          follow_redirects: false

@@ -4,6 +4,9 @@ x-common: &common
   restart: unless-stopped
   networks: [compost]
   security_opt: [no-new-privileges:true]
+  logging:
+    driver: local
+    options: {max-size: "10m", max-file: "5"}
 
 services:
   postgres:
@@ -129,7 +132,7 @@ services:
       ML_TACO_EPOCHS: ${ML_TACO_EPOCHS:-30}
       ML_TACO_DOWNLOAD_WORKERS: ${ML_TACO_DOWNLOAD_WORKERS:-8}
     depends_on:
-      postgres: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
       minio-init: {condition: service_completed_successfully}
     volumes: [ml-cache:/home/compost/.cache]
     tmpfs: [/tmp]
@@ -137,19 +140,32 @@ services:
       resources:
         limits: {cpus: "6.0", memory: 12G}
 
+  migrate:
+    <<: *common
+    restart: "no"
+    build: .
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL: &application-database postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    depends_on:
+      postgres: {condition: service_healthy}
+
   api:
     <<: *common
     build: .
     cap_drop: [ALL]
     read_only: true
     tmpfs: [/tmp]
-    command: ["sh", "-c", "alembic upgrade head && uvicorn app.api_service:app --host 0.0.0.0 --port 8000"]
+    command: ["uvicorn", "app.api_service:app", "--host", "0.0.0.0", "--port", "8000"]
     environment:
       ENVIRONMENT: production
       PYTHONDONTWRITEBYTECODE: "1"
       AUTO_CREATE_SCHEMA: "false"
       COOKIE_SECURE: "true"
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      DATABASE_URL: *application-database
       JWT_SECRET: ${JWT_SECRET}
       S3_ENDPOINT: http://minio:9000
       S3_PUBLIC_ENDPOINT: https://${S3_DOMAIN}
@@ -167,7 +183,7 @@ services:
       TELEMETRY_INTERNAL_TOKEN: ${TELEMETRY_INTERNAL_TOKEN}
       TRUSTED_PROXY_CIDRS: 127.0.0.1/32,::1/128,172.16.0.0/12
     depends_on:
-      postgres: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
       minio-init: {condition: service_completed_successfully}
       firmware-storage-init: {condition: service_completed_successfully}
       ml-service: {condition: service_healthy}
@@ -193,7 +209,7 @@ services:
       PYTHONDONTWRITEBYTECODE: "1"
       AUTO_CREATE_SCHEMA: "false"
       COOKIE_SECURE: "true"
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      DATABASE_URL: *application-database
       JWT_SECRET: ${JWT_SECRET}
       S3_ENDPOINT: http://minio:9000
       S3_PUBLIC_ENDPOINT: https://${S3_DOMAIN}
@@ -275,7 +291,7 @@ services:
     tmpfs: [/tmp]
     command: ["python", "-m", "tools.telemetry_worker"]
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      DATABASE_URL: *application-database
       TELEMETRY_SERVICE_URL: http://telemetry-service:8004
       TELEMETRY_INTERNAL_TOKEN: ${TELEMETRY_INTERNAL_TOKEN}
     depends_on:
@@ -330,13 +346,30 @@ services:
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ./monitoring/alertmanager-targets.yml:/etc/prometheus/alertmanager-targets.yml:ro
       - ./monitoring/targets-http.yml:/etc/prometheus/targets-http.yml:ro
       - ./monitoring/targets-tcp.prod.yml:/etc/prometheus/targets-tcp.yml:ro
       - prometheus-data:/prometheus
-    depends_on: [blackbox-exporter]
+    depends_on: [blackbox-exporter, alertmanager]
     deploy:
       resources:
         limits: {cpus: "1.0", memory: 1G}
+
+  alertmanager:
+    <<: *common
+    image: quay.io/prometheus/alertmanager:v0.35.1
+    cap_drop: [ALL]
+    read_only: true
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --cluster.listen-address=
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    deploy:
+      resources:
+        limits: {cpus: "0.25", memory: 128M}
 
   grafana:
     <<: *common
@@ -372,4 +405,5 @@ volumes:
   caddy-data:
   caddy-config:
   prometheus-data:
+  alertmanager-data:
   grafana-data:

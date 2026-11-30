@@ -306,14 +306,14 @@ def test_ready_health_checks_dependencies(client, monkeypatch):
             return {}
 
     class HealthyResponse:
-        status = 200
+        status_code = 200
         def __enter__(self):
             return self
         def __exit__(self, *_):
             return False
 
     monkeypatch.setattr(health.boto3, "client", lambda *_, **__: Storage())
-    monkeypatch.setattr(health.urllib.request, "urlopen", lambda *_, **__: HealthyResponse())
+    monkeypatch.setattr(health.httpx, "stream", lambda *_, **__: HealthyResponse())
     response = client.get("/health/ready")
     assert response.status_code == 200
     assert response.json()["status"] == "ready"

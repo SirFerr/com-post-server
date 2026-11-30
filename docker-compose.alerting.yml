@@ -1,0 +1,10 @@
+services:
+  alertmanager:
+    volumes:
+      - ./monitoring/alertmanager.webhook.yml:/etc/alertmanager/alertmanager.yml:ro
+    secrets:
+      - compost_alert_webhook
+
+secrets:
+  compost_alert_webhook:
+    file: ${ALERT_WEBHOOK_FILE:?Set ALERT_WEBHOOK_FILE to a file containing the notification URL}

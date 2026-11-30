@@ -512,25 +512,39 @@ def storage_object_detail(request: Request, object_key: str, db: Session = Depen
         head = client.head_object(Bucket=settings.s3_bucket, Key=object_key)
     except Exception as exc:
         raise HTTPException(404, "Object not found") from exc
-    reviews = list(db.scalars(select(Review).where(Review.photo_key == object_key).order_by(Review.created_at.desc())).all())
+    review_rows = db.execute(
+        select(Review, AccessSession.id).outerjoin(AccessSession, AccessSession.id == Review.session_id)
+        .where(Review.photo_key == object_key).order_by(Review.created_at.desc())
+    ).all()
+    reviews = [review for review, _ in review_rows]
+    violations_by_review = {}
+    violations = db.scalars(
+        select(Violation).join(Review, Review.id == Violation.review_id)
+        .where(Review.photo_key == object_key).order_by(Violation.id)
+    )
+    for violation in violations:
+        violations_by_review.setdefault(violation.review_id, violation)
     incidents = list(db.scalars(select(Incident).where(Incident.photo_key == object_key).order_by(Incident.created_at.desc())).all())
     maintenance = list(db.scalars(select(MaintenanceRecord).where(MaintenanceRecord.photo_key == object_key).order_by(MaintenanceRecord.created_at.desc())).all())
     references = []
-    for review in reviews:
-        session = db.get(AccessSession, review.session_id)
-        violation = db.scalar(select(Violation).where(Violation.review_id == review.id))
+    for review, session_id in review_rows:
+        violation = violations_by_review.get(review.id)
         references.append({
             "type": "Проверка закладки",
             "title": review.status.value,
-            "url": f"/web/deposits/{session.id}" if session else None,
+            "url": f"/web/deposits/{session_id}" if session_id else None,
             "meta": f"Review {review.id}",
         })
         if violation:
             references.append({"type": "Нарушение", "title": violation.reason, "url": f"/web/violations/{violation.id}", "meta": violation.id})
-    for incident in incidents:
-        references.append({"type": "Инцидент", "title": incident.title, "url": f"/web/violations/{incident.id}", "meta": incident.id})
-    for record in maintenance:
-        references.append({"type": "Обслуживание", "title": record.action, "url": f"/web/equipment/{record.composter_id}", "meta": record.id})
+    references.extend(
+        {"type": "Инцидент", "title": incident.title, "url": f"/web/violations/{incident.id}", "meta": incident.id}
+        for incident in incidents
+    )
+    references.extend(
+        {"type": "Обслуживание", "title": record.action, "url": f"/web/equipment/{record.composter_id}", "meta": record.id}
+        for record in maintenance
+    )
     audits = list(db.scalars(select(AuditLog).where(AuditLog.details.contains(object_key)).order_by(AuditLog.created_at.desc()).limit(100)).all())
     stored_annotations = db.get(StorageObjectAnnotation, object_key)
     if stored_annotations:
@@ -1166,7 +1180,7 @@ async def upload_firmware(request: Request, file: UploadFile = File(), address: 
     try:
         parsed_address = int(address, 0)
     except ValueError:
-        raise HTTPException(422, "Некорректный адрес прошивки")
+        raise HTTPException(422, "Некорректный адрес прошивки") from None
     if parsed_address < 0:
         raise HTTPException(422, "Некорректный адрес прошивки")
     data = await file.read(32 * 1024 * 1024 + 1)

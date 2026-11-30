@@ -10,7 +10,7 @@
   <article class="storage-card clickable-card" data-card-href="{{ file.detail_url }}" role="link" tabindex="0">
     <a class="storage-thumbnail" href="{{ file.detail_url }}"><img src="{{ file.preview_url }}" alt="{{ file.key }}" loading="lazy"></a>
     <div class="storage-file">
-      <a class="storage-name" href="{{ file.detail_url }}" title="{{ file.key }}">{{ file.label }} · {{ file.short_id }}</a>
+      <a class="storage-name" href="{{ file.detail_url }}" title="{{ file.key }}">{{ file.name }}</a>
       <p>{{ file.size_label }} · {{ file.modified.strftime('%d.%m.%Y %H:%M') }}</p>
       <a class="storage-key" href="{{ file.detail_url }}" title="{{ file.key }}">{{ file.key }}</a>
     </div>

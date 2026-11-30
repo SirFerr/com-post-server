@@ -27,7 +27,7 @@ from .schemas import validate_password_strength
 from .security import create_web_session, revoke_web_session, verify_password, web_current_user, web_session_cookies
 from .services import audit, incident_title, photo_url, store_photo
 from .web_support.security import csrf, generate_csrf, require_role
-from .web_support.storage import firmware_rows, firmware_s3, human_size, normalized_annotations, storage_file_label
+from .web_support.storage import firmware_rows, firmware_s3, human_size, normalized_annotations
 from .web_support.context import page_context
 from .web_support.history import history_presentation
 from .web_support.users import user_search
@@ -569,8 +569,7 @@ def storage_page(request: Request, q: str = Query("", max_length=256), cursor: s
                 "modified": item["LastModified"],
                 "url": photo_url(item["Key"]),
                 "detail_url": f"/web/storage/object/{quote(item['Key'], safe='/')}",
-                "label": storage_file_label(item["Key"]),
-                "short_id": Path(item["Key"]).name.split("-", 1)[0],
+                "name": item["Key"].rsplit("/", 1)[-1],
                 "size_label": human_size(item["Size"]),
             }
             for item in objects

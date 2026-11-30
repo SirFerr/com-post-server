@@ -50,16 +50,6 @@ def human_size(value: int) -> str:
     return f"{value} Б"
 
 
-def storage_file_label(key: str) -> str:
-    if key.startswith("deposits/"):
-        return "Фото закладки"
-    if key.startswith("engineering/"):
-        return "Инженерное фото"
-    if key.startswith("maintenance/"):
-        return "Фото обслуживания"
-    return "Изображение"
-
-
 def normalized_annotations(raw: str) -> list[dict]:
     try:
         values = json.loads(raw or "[]")

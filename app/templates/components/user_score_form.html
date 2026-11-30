@@ -1,0 +1,12 @@
+{% set score_errors = {'password': 'Неверный пароль', 'reason': 'Укажите причину корректировки'} %}
+<details class="panel compact-details"{% if score_error in score_errors %} open{% endif %}>
+  <summary><strong>Изменить баллы</strong>{% if show_balance %}<span>{{ score.points if score else 0 }} баллов</span>{% endif %}</summary>
+  <form method="post" action="/web/users/{{ user.id }}/score" class="form-grid details-body">
+    {% if score_error in score_errors %}<div class="alert wide" role="alert">{{ score_errors[score_error] }}</div>{% endif %}
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Изменение в баллах<input type="number" name="amount" min="-10000" max="10000" required></label>
+    <label>Причина<input name="reason" minlength="3" maxlength="255" required></label>
+    <label>Текущий пароль<input name="current_password" type="password" maxlength="128" required autocomplete="current-password"></label>
+    <button>Подтвердить изменение</button>
+  </form>
+</details>

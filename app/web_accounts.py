@@ -5,7 +5,6 @@ from sqlalchemy.orm import Session
 
 from .database import get_db
 from .domain.accounts import create_staff, set_user_block, set_user_role
-from .domain.scores import adjust_user_score
 from .models import Role, User, UserScore
 from .schemas import validate_password_strength
 from .security import verify_password, web_current_user
@@ -78,7 +77,7 @@ def staff_create_submit(
 
 @router.get("/users/{user_id}")
 def account_detail(
-    request: Request, user_id: str, error: str = Query(""),
+    request: Request, user_id: str, error: str = Query(""), score_error: str = Query(""),
     db: Session = Depends(get_db), actor: User = Depends(web_current_user),
 ):
     require_role(actor, Role.ADMIN)
@@ -88,7 +87,7 @@ def account_detail(
     score = db.get(UserScore, user.id)
     return templates.TemplateResponse(request, "accounts/detail.html", {
         "actor": actor, "csrf_token": web_csrf_token(request), "user": user,
-        "roles": ROLE_LABELS, "score": score, "error": error,
+        "roles": ROLE_LABELS, "score": score, "error": error, "score_error": score_error,
     })
 
 
@@ -126,23 +125,3 @@ def change_role(
     db.commit()
     destination = "/web/login" if user_id == actor.id and role != Role.ADMIN else f"/web/users/{user_id}"
     return RedirectResponse(destination, 303)
-
-
-@router.post("/users/{user_id}/score")
-def change_score(
-    request: Request, user_id: str, amount: int = Form(ge=-10_000, le=10_000),
-    reason: str = Form(max_length=255), current_password: str = Form(max_length=128),
-    csrf_token: str = Form(), db: Session = Depends(get_db), actor: User = Depends(web_current_user),
-):
-    csrf(request, csrf_token)
-    require_role(actor, Role.ADMIN)
-    if not verify_password(current_password, actor.password_hash):
-        return RedirectResponse(f"/web/users/{user_id}?error=password", 303)
-    if len(reason.strip()) < 3:
-        return RedirectResponse(f"/web/users/{user_id}?error=reason", 303)
-    target = db.get(User, user_id, with_for_update=True, populate_existing=True)
-    if not target or target.deleted_at is not None:
-        raise HTTPException(404, "Пользователь не найден")
-    adjust_user_score(db, actor, user_id, amount, reason.strip())
-    db.commit()
-    return RedirectResponse(f"/web/users/{user_id}", 303)

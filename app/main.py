@@ -17,6 +17,7 @@ from .web import auth_router
 from .web import router as web_router
 from .web_accounts import router as accounts_router
 from .web_ml import router as ml_router
+from .web_support.scores import router as score_router
 
 
 @asynccontextmanager
@@ -45,6 +46,8 @@ def create_app(*, role: str = "combined") -> FastAPI:
         application.include_router(auth_router)
         application.include_router(web_routers[role])
         application.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
+    if role in {"combined", "web", "accounts"}:
+        application.include_router(score_router)
 
     @application.exception_handler(HTTPException)
     async def http_exception_handler(request: Request, exc: HTTPException):

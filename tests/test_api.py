@@ -698,7 +698,7 @@ def test_staff_web_login_and_role_sections(client):
     assert user_detail.status_code == 200
     assert 'action="/web/users/user-1/block"' in user_detail.text
     assert 'name="role"' not in user_detail.text
-    assert 'action="/web/users/user-1/score"' not in user_detail.text
+    assert 'action="/web/users/user-1/score"' in user_detail.text
     assert 'value="POINTS" data-history-filter-value' in user_detail.text
     assert 'value="BANS" data-history-filter-value' in user_detail.text
     assert 'value="ROLES" data-history-filter-value' in user_detail.text

@@ -1,8 +1,9 @@
 from datetime import datetime, timedelta, timezone
 
-from app.database import SessionLocal
-from app.models import AuditLog, Role, User
 from sqlalchemy import select
+
+from app.database import SessionLocal
+from app.models import AuditLog, Role, ScoreTransaction, User, UserScore
 
 
 def test_access_management_is_separate_and_reauthenticates(client, accounts_client):
@@ -111,3 +112,37 @@ def test_create_staff_then_change_own_password(client, accounts_client):
     assert client.post("/auth/refresh", json={"refresh_token": api_session["refresh_token"]}).status_code == 401
     assert client.post("/web/login", data=login).status_code == 401
     assert client.post("/web/login", data={**login, "password": "Updated2!"}, follow_redirects=False).status_code == 303
+
+
+def test_score_adjustments_in_both_consoles_require_password(client, accounts_client, ml_client):
+    credentials = {"email": "admin@example.com", "password": "Password1!"}
+    path = "/web/users/user-1/score"
+    form = {"amount": 30, "reason": "Компенсация", "current_password": credentials["password"]}
+    assert client.post("/web/login", data={**credentials, "email": "moderator@example.com"}, follow_redirects=False).status_code == 303
+    assert f'action="{path}"' not in client.get("/web/users/user-1").text
+    assert client.post(path, data={**form, "csrf_token": client.cookies["compost_csrf"]}).status_code == 403
+
+    assert client.post("/web/login", data=credentials, follow_redirects=False).status_code == 303
+    assert accounts_client.post("/web/login", data=credentials, follow_redirects=False).status_code == 303
+    assert f'action="{path}"' in accounts_client.get("/web/users/user-1").text
+    assert ml_client.post(path).status_code == 404
+    main_form = {**form, "csrf_token": client.cookies["compost_csrf"]}
+    assert client.post(path, data={**main_form, "csrf_token": accounts_client.cookies["compost_accounts_csrf"]}).status_code == 403
+    response = client.post(path, data={**main_form, "current_password": "incorrect"})
+    assert response.status_code == 200 and "Неверный пароль" in response.text
+    response = client.post(path, data={**main_form, "reason": "   "})
+    assert response.status_code == 200 and "Укажите причину корректировки" in response.text
+    with SessionLocal() as db:
+        assert db.get(UserScore, "user-1") is None
+
+    assert client.post(path, data=main_form, follow_redirects=False).status_code == 303
+    history = client.get("/web/users/user-1").text
+    assert "Компенсация" in history and "/web/score-transactions/" in history
+    second = {**form, "amount": -12, "reason": "Уточнение", "csrf_token": accounts_client.cookies["compost_accounts_csrf"]}
+    assert accounts_client.post(path, data=second, follow_redirects=False).status_code == 303
+    with SessionLocal() as db:
+        assert db.get(UserScore, "user-1").points == 18
+        transactions = db.scalars(select(ScoreTransaction).where(ScoreTransaction.user_id == "user-1")).all()
+        assert {(row.amount, row.balance_after, row.actor_id) for row in transactions} == {
+            (30, 30, "admin-1"), (-12, 18, "admin-1"),
+        }

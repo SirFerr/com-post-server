@@ -282,7 +282,10 @@ def users_page(request: Request, q: str = Query(""), status: str = Query("ALL"),
 
 
 @router.get("/users/{user_id}")
-def user_detail(request: Request, user_id: str, error: str = Query(""), db: Session = Depends(get_db), actor: User = Depends(web_current_user)):
+def user_detail(
+    request: Request, user_id: str, error: str = Query(""), score_error: str = Query(""),
+    db: Session = Depends(get_db), actor: User = Depends(web_current_user),
+):
     require_role(actor, Role.ADMIN, Role.ENGINEER, Role.MODERATOR)
     user = db.get(User, user_id)
     if not user:
@@ -358,7 +361,10 @@ def user_detail(request: Request, user_id: str, error: str = Query(""), db: Sess
             "detail_url": detail_url,
         })
     history.sort(key=lambda item: item["created_at"], reverse=True)
-    return templates.TemplateResponse(request, "user_detail.html", page_context(request, actor, db, "users", user=user, history=history, reviews=review_rows, score=score, error=error))
+    return templates.TemplateResponse(request, "user_detail.html", page_context(
+        request, actor, db, "users", user=user, history=history, reviews=review_rows, score=score,
+        error=error, score_error=score_error,
+    ))
 
 
 @router.post("/users/{user_id}/block")

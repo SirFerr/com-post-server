@@ -15,8 +15,11 @@
   <article><small>Проверок</small><strong>{{ reviews|length }}</strong></article>
 </section>
 
-{% if actor.role.value == 'ADMIN' and user.role.value == 'USER' and not user.deleted_at %}
-  {% include "components/user_block_form.html" %}
+{% if actor.role.value == 'ADMIN' and not user.deleted_at %}
+  {% if user.role.value == 'USER' %}
+    {% include "components/user_block_form.html" %}
+  {% endif %}
+  {% include "components/user_score_form.html" %}
 {% endif %}
 
 <section class="history user-history">

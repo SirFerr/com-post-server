@@ -37,6 +37,12 @@ auth_router = APIRouter(prefix="/web", include_in_schema=False)
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 
+def photo_preview_url(key: str, *, original: str | None = None) -> str:
+    if re.fullmatch(r"deposits/demo-tuw/[A-Za-z0-9_-]+\.jpg", key):
+        return f"/web/storage/demo-preview/{key.rsplit('/', 1)[1]}"
+    return original if original is not None else photo_url(key)
+
+
 def history_rows(db: Session, conditions) -> list[dict]:
     rows = list(db.scalars(select(AuditLog).where(or_(*conditions)).order_by(AuditLog.created_at.desc()).limit(100)).all())
     actor_ids = {row.user_id for row in rows if row.user_id}
@@ -74,7 +80,7 @@ def review_queue(db: Session) -> list[dict]:
         result.append({
             "review": review,
             "session": session,
-            "photo_url": photo_url(review.photo_key),
+            "photo_url": photo_preview_url(review.photo_key),
             "violations": ", ".join(json.loads(review.ml_violations)),
             "annotations": review.annotations or "[]",
         })
@@ -99,7 +105,7 @@ def recent_review_history(db: Session) -> list[dict]:
             "user": db.get(User, session.user_id),
             "composter": db.get(Composter, session.composter_id),
             "reviewer": db.get(User, review.reviewed_by) if review.reviewed_by else None,
-            "photo_url": photo_url(review.photo_key),
+            "photo_url": photo_preview_url(review.photo_key),
             "violation": db.scalar(select(Violation).where(Violation.review_id == review.id)),
             "detail_url": f"/web/deposits/{session.id}",
         })
@@ -420,7 +426,7 @@ def deposit_detail(request: Request, session_id: str, db: Session = Depends(get_
             audit_titles=audit_titles,
             error=error,
             actors=actors,
-            photo_url_value=photo_url(review.photo_key) if review else None,
+            photo_url_value=photo_preview_url(review.photo_key) if review else None,
             annotations=json.loads(review.annotations or "[]") if review else [],
         ),
     )
@@ -536,12 +542,6 @@ def moderation_guide(request: Request, actor: User = Depends(web_current_user)):
     return templates.TemplateResponse(request, "deposit_rules.html", {"staff_guide": True})
 
 
-def storage_preview_url(key: str, original: str) -> str:
-    if re.fullmatch(r"deposits/demo-tuw/[A-Za-z0-9_-]+\.jpg", key):
-        return f"/web/storage/demo-preview/{key.rsplit('/', 1)[1]}"
-    return original
-
-
 @router.get("/storage/demo-preview/{name}")
 def storage_demo_preview(name: str, actor: User = Depends(web_current_user)):
     require_role(actor, Role.ADMIN, Role.ENGINEER, Role.MODERATOR)
@@ -567,7 +567,7 @@ def storage_page(request: Request, q: str = Query("", max_length=256), cursor: s
                 "key": item["Key"],
                 "size": item["Size"],
                 "modified": item["LastModified"],
-                "url": photo_url(item["Key"]),
+                "preview_url": photo_preview_url(item["Key"]),
                 "detail_url": f"/web/storage/object/{quote(item['Key'], safe='/')}",
                 "name": item["Key"].rsplit("/", 1)[-1],
                 "size_label": human_size(item["Size"]),
@@ -575,8 +575,6 @@ def storage_page(request: Request, q: str = Query("", max_length=256), cursor: s
             for item in objects
             if item["Size"] >= 128
         ]
-        for file in files:
-            file["preview_url"] = storage_preview_url(file["key"], file["url"])
         files.sort(key=lambda item: item["modified"], reverse=True)
         storage_error = None
     except Exception as exc:
@@ -648,7 +646,7 @@ def storage_object_detail(request: Request, object_key: str, db: Session = Depen
             "storage",
             object_key=object_key,
             object_url=object_url,
-            preview_url=storage_preview_url(object_key, object_url),
+            preview_url=photo_preview_url(object_key, original=object_url),
             object_name=Path(object_key).name,
             object_size=head.get("ContentLength", 0),
             object_type=head.get("ContentType", "application/octet-stream"),

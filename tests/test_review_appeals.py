@@ -4,7 +4,7 @@ from sqlalchemy import select
 
 from app.database import SessionLocal
 from app.domain.moderation import AUTOMATIC_BAN_REASON
-from app.models import AccessSession, AuditLog, Review, ScoreTransaction, SessionStatus, User, Violation
+from app.models import AccessSession, AuditLog, Review, ReviewStatus, ScoreTransaction, SessionStatus, User, Violation
 from tests.conftest import token
 
 
@@ -14,6 +14,22 @@ def seed_review(review_id):
         db.flush()
         db.add(Review(id=review_id, session_id=review_id, photo_key=f"deposits/{review_id}.jpg"))
         db.commit()
+
+
+def test_moderation_uses_demo_photo_previews_in_queue_history_and_details(client):
+    seed_review("demo-pending")
+    seed_review("demo-completed")
+    with SessionLocal() as db:
+        db.get(Review, "demo-pending").photo_key = "deposits/demo-tuw/pending.jpg"
+        completed = db.get(Review, "demo-completed")
+        completed.photo_key = "deposits/demo-tuw/completed.jpg"
+        completed.status = ReviewStatus.REJECTED
+        db.commit()
+    client.post("/web/login", data={"email": "moderator@example.com", "password": "Password1!"})
+    queue = client.get("/web/moderation").text
+    assert queue.count('src="/web/storage/demo-preview/pending.jpg"') == 2
+    assert 'src="/web/storage/demo-preview/completed.jpg"' in queue
+    assert 'src="/web/storage/demo-preview/completed.jpg"' in client.get("/web/deposits/demo-completed").text
 
 
 def test_deciding_without_applied_boxes_preserves_existing_annotations(client):

@@ -1,0 +1,16 @@
+.accounts-filters { align-items: end; }
+.accounts-filters label { display: grid; gap: 4px; }
+.accounts-filters label:first-child { flex: 1 1 220px; }
+.accounts-filters label:nth-child(2) { flex: 0 1 180px; }
+.accounts-list { padding-block: 0; }
+.account-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(100px, 1fr) minmax(90px, auto); align-items: center; gap: 10px; padding: 12px 0; color: var(--text); }
+.account-row + .account-row { border-top: 1px solid var(--line); }
+.account-row strong { display: block; overflow-wrap: anywhere; }
+.account-row:hover strong { color: var(--link); }
+.account-actions { display: grid; gap: 14px; }
+.account-actions h2 { margin: 0 0 14px; }
+
+@media (max-width: 560px) {
+  .account-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .account-row .status { grid-column: 2; }
+}

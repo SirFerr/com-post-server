@@ -696,7 +696,9 @@ def test_staff_web_login_and_role_sections(client):
     assert "current_password" not in users.text
     user_detail = client.get("/web/users/user-1")
     assert user_detail.status_code == 200
-    assert "user-confirm" in user_detail.text
+    assert 'action="/web/users/user-1/block"' in user_detail.text
+    assert 'name="role"' not in user_detail.text
+    assert 'action="/web/users/user-1/score"' not in user_detail.text
     assert 'value="POINTS" data-history-filter-value' in user_detail.text
     assert 'value="BANS" data-history-filter-value' in user_detail.text
     assert 'value="ROLES" data-history-filter-value' in user_detail.text
@@ -719,9 +721,9 @@ def test_staff_web_login_and_role_sections(client):
         data={"role": "MODERATOR", "current_password": "Password1!", "csrf_token": client.cookies.get("compost_csrf")},
         follow_redirects=False,
     )
-    assert role_change.status_code == 303
+    assert role_change.status_code == 405
     with SessionLocal() as db:
-        assert db.get(User, "user-1").role.value == "MODERATOR"
+        assert db.get(User, "user-1").role.value == "USER"
     with SessionLocal() as db:
         db.add(AuditLog(entity="composter", entity_id="composter-1", action="COMPOSTER_UPDATED", user_id="admin-1"))
         db.commit()

@@ -1,30 +1,10 @@
-.ml-console-header {
-  background: var(--panel);
-  border-bottom: 1px solid var(--line);
-}
-
-.ml-console-bar, .ml-console-main {
-  width: min(100% - 40px, 1080px);
-  margin-inline: auto;
-}
-
-.ml-console-bar, .ml-brand, .ml-account, .ml-card-title {
+.ml-card-title {
   display: flex;
   align-items: center;
   gap: 14px;
-}
-
-.ml-console-bar, .ml-card-title {
   justify-content: space-between;
 }
 
-.ml-console-bar { min-height: 68px; }
-.ml-console-main { padding-block: clamp(28px, 5vw, 60px); }
-.ml-brand { white-space: nowrap; }
-.ml-brand .brand-mark { width: 34px; height: 34px; font-size: 19px; }
-.ml-account { font-size: .86rem; min-width: 0; }
-.ml-account > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ml-account .link-button { padding: 8px 10px; }
 .ml-workspace { display: grid; gap: 16px; }
 .ml-workspace .page-header { margin-bottom: 2px; }
 .ml-workspace .panel { min-width: 0; margin: 0; padding: clamp(16px, 2vw, 24px); }
@@ -81,8 +61,6 @@
 }
 
 @media (max-width: 440px) {
-  .ml-console-bar, .ml-console-main { width: calc(100% - 28px); }
-  .ml-account > span { display: none; }
   .ml-photo-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ml-photo-filters label:first-child { grid-column: 1 / -1; }
 }

@@ -12,9 +12,10 @@ from .config import get_settings
 from .database import Base, engine, migrate_schema
 from .rate_limit import RateLimitMiddleware
 from .observability import ObservabilityMiddleware
-from .security import web_session_cookies
+from .security import WEB_CONSOLES, web_session_cookies
 from .web import auth_router
 from .web import router as web_router
+from .web_accounts import router as accounts_router
 from .web_ml import router as ml_router
 
 
@@ -29,19 +30,20 @@ async def lifespan(_: FastAPI):
 
 
 def create_app(*, role: str = "combined") -> FastAPI:
-    if role not in {"combined", "api", "web", "ml"}:
+    web_routers = {"combined": web_router, "web": web_router, "ml": ml_router, "accounts": accounts_router}
+    if role != "api" and role not in web_routers:
         raise ValueError(f"Unknown application role: {role}")
     application = FastAPI(title="Community Compost API", version="0.1.0", lifespan=lifespan)
-    application.state.ml_console = role == "ml"
+    application.state.web_console = WEB_CONSOLES.get(role, WEB_CONSOLES["web"])
     application.add_middleware(RateLimitMiddleware)
     application.add_middleware(ObservabilityMiddleware)
     application.include_router(health_router)
     if role in {"combined", "api"}:
         application.include_router(api_router)
         application.include_router(admin_router)
-    if role in {"combined", "web", "ml"}:
+    if role in web_routers:
         application.include_router(auth_router)
-        application.include_router(ml_router if role == "ml" else web_router)
+        application.include_router(web_routers[role])
         application.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
     @application.exception_handler(HTTPException)
@@ -53,7 +55,7 @@ def create_app(*, role: str = "combined") -> FastAPI:
             return response
         return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)
 
-    if role in {"combined", "web", "ml"}:
+    if role in web_routers:
         @application.get("/", include_in_schema=False)
         def web_root():
             return RedirectResponse("/web", status_code=307)

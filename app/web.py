@@ -13,19 +13,20 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from .database import get_db
-from .domain.scores import locked_score
+from .domain.accounts import set_user_block
 from .domain.reviews import decide_review
 from .config import get_settings
 from .domain.incidents import audit_incident_resolved, set_full_state_from_incident, sync_full_state_after_incident_change
 from .domain.storage import validated_image
 from .domain.media_client import storage_client, upload_image
 from .models import AccessSession, AuditLog, Composter, DeviceCommand, Incident, MaintenanceRecord, Review, ReviewStatus, Role, ScoreTransaction, StorageObjectAnnotation, User, UserScore, Violation
-from .security import ML_WEB_AUDIENCE, create_web_session, revoke_web_session, verify_password, web_current_user, web_session_cookies
+from .security import create_web_session, revoke_web_session, verify_password, web_current_user, web_session_cookies
 from .services import audit, incident_title, photo_url, store_photo
 from .web_support.security import csrf, generate_csrf, require_role
 from .web_support.storage import firmware_rows, firmware_s3, human_size, normalized_annotations, storage_file_label
 from .web_support.context import page_context
 from .web_support.history import history_presentation
+from .web_support.users import user_search
 
 router = APIRouter(prefix="/web", include_in_schema=False)
 auth_router = APIRouter(prefix="/web", include_in_schema=False)
@@ -104,30 +105,30 @@ def recent_review_history(db: Session) -> list[dict]:
 @auth_router.get("")
 def web_root(request: Request):
     session_cookie, _ = web_session_cookies(request)
-    home = "/web/ml" if request.app.state.ml_console else "/web/dashboard"
+    home = request.app.state.web_console.home
     return RedirectResponse(home if request.cookies.get(session_cookie) else "/web/login", 303)
 
 
 @auth_router.get("/login")
 def login_page(request: Request):
-    return templates.TemplateResponse(request, "login.html", {"ml_console": request.app.state.ml_console})
+    return templates.TemplateResponse(request, "login.html", {"console": request.app.state.web_console})
 
 
 @auth_router.post("/login")
 def login_submit(request: Request, email: str = Form(), password: str = Form(), db: Session = Depends(get_db)):
-    ml_console = request.app.state.ml_console
+    console = request.app.state.web_console
     user = db.scalar(select(User).where(User.email == email.lower(), User.deleted_at.is_(None)))
     if not user or not verify_password(password, user.password_hash) or user.role == Role.USER or user.is_blocked or (
-        ml_console and user.role != Role.ADMIN
+        console.audience and user.role != Role.ADMIN
     ):
         return templates.TemplateResponse(
-            request, "login.html", {"ml_console": ml_console, "error": "Неверные данные или у аккаунта нет доступа к панели"},
+            request, "login.html", {"console": console, "error": "Неверные данные или у аккаунта нет доступа к панели"},
             status_code=401,
         )
-    response = RedirectResponse("/web/ml" if ml_console else "/web/dashboard", 303)
+    response = RedirectResponse(console.home, 303)
     settings = get_settings()
     cookie_max_age = settings.web_session_ttl_days * 24 * 60 * 60
-    web_token = create_web_session(user, db, audience=ML_WEB_AUDIENCE if ml_console else None)
+    web_token = create_web_session(user, db, console=console)
     session_cookie, csrf_cookie = web_session_cookies(request)
     response.set_cookie(session_cookie, web_token, httponly=True, secure=settings.cookie_secure, samesite="strict", max_age=cookie_max_age)
     response.set_cookie(csrf_cookie, generate_csrf(), httponly=True, secure=settings.cookie_secure, samesite="strict", max_age=cookie_max_age)
@@ -138,7 +139,7 @@ def login_submit(request: Request, email: str = Form(), password: str = Form(), 
 def logout(request: Request, csrf_token: str = Form(), db: Session = Depends(get_db)):
     csrf(request, csrf_token)
     session_cookie, csrf_cookie = web_session_cookies(request)
-    audience = ML_WEB_AUDIENCE if request.app.state.ml_console else None
+    audience = request.app.state.web_console.audience
     revoke_web_session(request.cookies.get(session_cookie), db, audience=audience)
     response = RedirectResponse("/web/login", 303)
     response.delete_cookie(session_cookie)
@@ -223,17 +224,14 @@ def change_full_state(request: Request, composter_id: str, needs_emptying: bool 
 @router.get("/users")
 def users_page(request: Request, q: str = Query(""), status: str = Query("ALL"), page: int = Query(1, ge=1), db: Session = Depends(get_db), actor: User = Depends(web_current_user)):
     require_role(actor, Role.ADMIN, Role.ENGINEER, Role.MODERATOR)
-    query = select(User).where(User.deleted_at.is_(None))
-    needle = q.strip().lower()
-    if needle:
-        query = query.where(or_(func.lower(User.email).contains(needle), func.lower(User.full_name).contains(needle)))
+    query = user_search(q)
     if status == "ACTIVE":
         query = query.where(User.is_blocked.is_(False))
     elif status == "BLOCKED":
         query = query.where(User.is_blocked.is_(True))
     elif status == "STAFF":
         query = query.where(User.role != Role.USER)
-    rows = list(db.scalars(query.order_by(User.created_at.desc()).offset((page - 1) * 50).limit(51)).all())
+    rows = list(db.scalars(query.offset((page - 1) * 50).limit(51)).all())
     return templates.TemplateResponse(request, "users.html", page_context(request, actor, db, "users", users=rows[:50], q=q, status=status, page=page, has_next=len(rows) > 50))
 
 
@@ -314,53 +312,20 @@ def user_detail(request: Request, user_id: str, error: str = Query(""), db: Sess
             "detail_url": detail_url,
         })
     history.sort(key=lambda item: item["created_at"], reverse=True)
-    return templates.TemplateResponse(request, "user_detail.html", page_context(request, actor, db, "users", user=user, history=history, reviews=review_rows, roles=list(Role), score=score, error=error))
+    return templates.TemplateResponse(request, "user_detail.html", page_context(request, actor, db, "users", user=user, history=history, reviews=review_rows, score=score, error=error))
 
 
-@router.post("/users/{user_id}")
-def change_user(request: Request, user_id: str, role: str = Form(), blocked: bool = Form(False), ban_reason: str = Form(""), ban_until: str = Form(""), current_password: str = Form(), csrf_token: str = Form(), db: Session = Depends(get_db), actor: User = Depends(web_current_user)):
+@router.post("/users/{user_id}/block")
+def change_user_block(
+    request: Request, user_id: str, blocked: bool = Form(), ban_reason: str = Form("", max_length=255),
+    ban_until: str = Form(""), current_password: str = Form(max_length=128), csrf_token: str = Form(),
+    db: Session = Depends(get_db), actor: User = Depends(web_current_user),
+):
     csrf(request, csrf_token)
     require_role(actor, Role.ADMIN)
     if not verify_password(current_password, actor.password_hash):
         return RedirectResponse(f"/web/users/{user_id}?error=Неверный+пароль", 303)
-    user = db.get(User, user_id)
-    if not user:
-        raise HTTPException(404, "User not found")
-    requested_role = Role(role)
-    if user.id == actor.id and blocked:
-        raise HTTPException(409, "Нельзя заблокировать собственную учётную запись администратора")
-    if user.role == Role.ADMIN and requested_role != Role.ADMIN:
-        admin_count = db.scalar(select(func.count(User.id)).where(User.role == Role.ADMIN)) or 0
-        if admin_count <= 1:
-            raise HTTPException(409, "Нельзя снять роль у последнего администратора")
-    previous_role, previous_blocked = user.role, user.is_blocked
-    user.role = requested_role
-    user.is_blocked = blocked
-    user.ban_reason = ban_reason.strip() if blocked else None
-    user.ban_until = datetime.fromisoformat(ban_until) if blocked and ban_until else None
-    if user.role != previous_role or user.is_blocked != previous_blocked:
-        user.token_version += 1
-    if user.role != previous_role:
-        audit(db, actor, "user", user.id, "USER_ROLE_CHANGED", {"from": previous_role.value, "to": user.role.value})
-    if user.is_blocked != previous_blocked:
-        audit(db, actor, "user", user.id, "USER_BLOCKED" if user.is_blocked else "USER_UNBLOCKED", {"reason": user.ban_reason})
-    db.commit()
-    return RedirectResponse(f"/web/users/{user.id}", 303)
-
-
-@router.post("/users/{user_id}/score")
-def change_user_score(request: Request, user_id: str, amount: int = Form(), reason: str = Form(), current_password: str = Form(), csrf_token: str = Form(), db: Session = Depends(get_db), actor: User = Depends(web_current_user)):
-    csrf(request, csrf_token)
-    require_role(actor, Role.ADMIN)
-    if not verify_password(current_password, actor.password_hash):
-        return RedirectResponse(f"/web/users/{user_id}?error=Неверный+пароль", 303)
-    if not -10_000 <= amount <= 10_000 or len(reason.strip()) < 3:
-        raise HTTPException(422, "Некорректная корректировка")
-    score = locked_score(db, user_id)
-    score.points += amount
-    db.flush()
-    db.add(ScoreTransaction(user_id=user_id, amount=amount, balance_after=score.points, reason=reason.strip(), actor_id=actor.id))
-    audit(db, actor, "user", user_id, "SCORE_ADJUSTED", {"amount": amount, "reason": reason.strip(), "balance": score.points})
+    set_user_block(db, actor, user_id, blocked=blocked, reason=ban_reason, until=ban_until)
     db.commit()
     return RedirectResponse(f"/web/users/{user_id}", 303)
 

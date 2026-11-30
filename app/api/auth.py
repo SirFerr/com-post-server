@@ -7,6 +7,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from ..database import get_db
+from ..domain.accounts import lock_active_administrators
 from ..models import AuditLog, AuthSession, Review, ReviewStatus, Role, ScoreTransaction, User, UserScore, Violation
 from ..schemas import ChangePasswordRequest, LoginRequest, PasswordConfirmation, RefreshRequest, RegisterRequest
 from ..security import create_auth_session, current_user, hash_password, rotate_refresh_token, verify_password
@@ -99,8 +100,8 @@ def delete_account(data: PasswordConfirmation, db: Session = Depends(get_db), us
     if not verify_password(data.current_password, user.password_hash):
         raise HTTPException(403, "Password confirmation failed")
     if user.role == Role.ADMIN:
-        admins = db.scalar(select(func.count(User.id)).where(User.role == Role.ADMIN)) or 0
-        if admins <= 1:
+        admins = lock_active_administrators(db)
+        if user.id in admins and len(admins) == 1:
             raise HTTPException(409, "Last administrator cannot be deleted")
     # Preserve immutable moderation/training history and its foreign keys, but
     # immediately remove credentials and personally identifying profile data.

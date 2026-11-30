@@ -5,6 +5,7 @@ import json
 import os
 import time
 import secrets
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 import jwt
@@ -18,13 +19,27 @@ from .database import get_db
 from .models import AuthSession, Composter, Role, User
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
-ML_WEB_AUDIENCE = "compost-ml-console"
+
+
+@dataclass(frozen=True)
+class WebConsole:
+    home: str
+    title: str
+    cookie_prefix: str = "compost"
+    audience: str | None = None
+    device_name: str = "Web console"
+
+
+WEB_CONSOLES = {
+    "web": WebConsole("/web/dashboard", "Панель команды"),
+    "ml": WebConsole("/web/ml", "ComPost ML", "compost_ml", "compost-ml-console", "ML console"),
+    "accounts": WebConsole("/web/users", "Учётные записи", "compost_accounts", "compost-accounts-console", "Accounts console"),
+}
 
 
 def web_session_cookies(request: Request) -> tuple[str, str]:
-    if request.app.state.ml_console:
-        return "compost_ml_session", "compost_ml_csrf"
-    return "compost_session", "compost_csrf"
+    prefix = request.app.state.web_console.cookie_prefix
+    return f"{prefix}_session", f"{prefix}_csrf"
 
 
 def hash_password(password: str) -> str:
@@ -76,18 +91,18 @@ def create_auth_session(user: User, db: Session, device_name: str) -> tuple[str,
     return create_token(user, session.id), raw_refresh
 
 
-def create_web_session(user: User, db: Session, *, audience: str | None = None) -> str:
+def create_web_session(user: User, db: Session, *, console: WebConsole) -> str:
     settings = get_settings()
     now = datetime.now(timezone.utc)
     session = AuthSession(
         user_id=user.id,
         refresh_token_hash=hashlib.sha256(secrets.token_bytes(48)).hexdigest(),
-        device_name="ML console" if audience == ML_WEB_AUDIENCE else "Web console",
+        device_name=console.device_name,
         expires_at=now + timedelta(days=settings.web_session_ttl_days),
     )
     db.add(session)
     db.commit()
-    return create_token(user, session.id, ttl_minutes=settings.web_session_ttl_days * 24 * 60, audience=audience)
+    return create_token(user, session.id, ttl_minutes=settings.web_session_ttl_days * 24 * 60, audience=console.audience)
 
 
 def revoke_web_session(token: str | None, db: Session, *, audience: str | None = None) -> None:
@@ -165,9 +180,9 @@ def web_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     token = request.cookies.get(session_cookie)
     if not token:
         raise HTTPException(401, "Authentication required")
-    ml_console = request.app.state.ml_console
-    user = user_from_token(token, db, audience=ML_WEB_AUDIENCE if ml_console else None)
-    if ml_console and user.role != Role.ADMIN:
+    audience = request.app.state.web_console.audience
+    user = user_from_token(token, db, audience=audience)
+    if audience and user.role != Role.ADMIN:
         raise HTTPException(403, "Administrator account required")
     if user.role == Role.USER:
         raise HTTPException(403, "Staff account required")

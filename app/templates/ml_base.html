@@ -1,29 +1,3 @@
-<!doctype html>
-<html lang="ru">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>{% block title %}Управление ML{% endblock %} · ComPost</title>
-  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/admin.css?v=29">
-  <link rel="stylesheet" href="/static/ml-workspace.css?v=8">
-</head>
-<body class="ml-console">
-  <header class="ml-console-header">
-    <div class="ml-console-bar">
-      <a class="brand ml-brand" href="/web/ml"><span class="brand-mark" aria-hidden="true">C</span><strong>ComPost ML</strong></a>
-      <div class="ml-account">
-        <span>{{ actor.email }}</span>
-        <form method="post" action="/web/logout">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <button class="link-button">Выйти</button>
-        </form>
-      </div>
-    </div>
-  </header>
-  <main class="ml-console-main">
-    {% block content %}{% endblock %}
-  </main>
-  {% block scripts %}{% endblock %}
-</body>
-</html>
+{% extends "console_base.html" %}
+{% block title %}Управление ML{% endblock %}
+{% block console_styles %}<link rel="stylesheet" href="/static/ml-workspace.css?v=9">{% endblock %}

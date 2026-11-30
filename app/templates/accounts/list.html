@@ -1,0 +1,30 @@
+{% extends "console_base.html" %}
+{% block title %}Пользователи{% endblock %}
+{% block console_styles %}<link rel="stylesheet" href="/static/accounts.css?v=1">{% endblock %}
+{% block content %}
+<header class="page-header"><h1>Пользователи</h1></header>
+<form method="get" class="filters accounts-filters">
+  <label>Поиск<input type="search" name="q" value="{{ q }}" placeholder="Имя или email"></label>
+  <label>Роль<select name="role">
+    <option value="">Все роли</option>
+    {% for role, label in roles.items() %}<option value="{{ role.value }}" {% if role_filter == role.value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select></label>
+  <button>Найти</button>
+</form>
+<section class="panel accounts-list" aria-label="Учётные записи">
+  {% for user in users %}
+  <a class="account-row" href="/web/users/{{ user.id }}">
+    <span><strong>{{ user.full_name or user.email }}</strong>{% if user.full_name %}<small>{{ user.email }}</small>{% endif %}</span>
+    <span>{{ roles[user.role] }}</span>
+    {% if user.is_blocked %}<span class="status off">Блокировка</span>{% endif %}
+  </a>
+  {% else %}<p class="muted">Пользователи не найдены.</p>{% endfor %}
+</section>
+{% if page > 1 or has_next %}
+<nav class="filters" aria-label="Страницы">
+  {% if page > 1 %}<a href="?{{ {'q': q, 'role': role_filter, 'page': page - 1}|urlencode }}">Назад</a>{% endif %}
+  <span>Страница {{ page }}</span>
+  {% if has_next %}<a href="?{{ {'q': q, 'role': role_filter, 'page': page + 1}|urlencode }}">Дальше</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

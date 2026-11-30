@@ -1,0 +1,35 @@
+{% extends "console_base.html" %}
+{% block title %}{{ user.full_name or user.email }}{% endblock %}
+{% block console_styles %}<link rel="stylesheet" href="/static/accounts.css?v=1">{% endblock %}
+{% block content %}
+<a class="back" href="/web/users">← Пользователи</a>
+<header class="page-header">
+  <div><h1>{{ user.full_name or user.email }}</h1>{% if user.full_name %}<span class="muted">{{ user.email }}</span>{% endif %}</div>
+  {% if user.is_blocked %}<span class="status off">Заблокирован</span>{% endif %}
+</header>
+{% set errors = {'password': 'Неверный пароль', 'last-admin': 'Нельзя снять роль у последнего активного администратора', 'reason': 'Укажите причину корректировки'} %}
+{% if error in errors %}<div class="alert page-alert" role="alert">{{ errors[error] }}</div>{% endif %}
+<div class="account-actions">
+  <section class="panel" aria-labelledby="account-role-title">
+    <h2 id="account-role-title">Роль</h2>
+    <form method="post" action="/web/users/{{ user.id }}/role" class="form-grid">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label>Роль пользователя<select name="role">
+        {% for role, label in roles.items() %}<option value="{{ role.value }}" {% if user.role == role %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></label>
+      <label>Текущий пароль<input name="current_password" type="password" maxlength="128" required autocomplete="current-password"></label>
+      <button>Сохранить роль</button>
+    </form>
+  </section>
+  <details class="panel compact-details">
+    <summary><strong>Баланс</strong><span>{{ score.points if score else 0 }} баллов</span></summary>
+    <form method="post" action="/web/users/{{ user.id }}/score" class="form-grid details-body">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label>Изменение<input type="number" name="amount" min="-10000" max="10000" required></label>
+      <label>Причина<input name="reason" minlength="3" maxlength="255" required></label>
+      <label>Текущий пароль<input name="current_password" type="password" maxlength="128" required autocomplete="current-password"></label>
+      <button>Изменить баланс</button>
+    </form>
+  </details>
+</div>
+{% endblock %}

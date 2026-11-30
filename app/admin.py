@@ -8,7 +8,8 @@ from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .database import get_db
-from .domain.scores import locked_score
+from .domain.accounts import set_user_block
+from .domain.scores import adjust_user_score
 from .domain.incidents import audit_incident_resolved, set_full_state_from_incident, sync_full_state_after_incident_change
 from .ml_dataset import freeze_dataset_version
 from .models import AccessSession, AuditLog, AuthSession, Composter, DatasetVersion, DeviceCommand, Incident, MaintenanceRecord, OutboxEvent, ProximityChallenge, Review, ReviewStatus, Role, ScoreTransaction, SessionStatus, Telemetry, User, Violation
@@ -205,25 +206,10 @@ def user_reviews(user_id: str, db: Session = Depends(get_db), _: User = Depends(
 def update_user(user_id: str, data: UserAdminUpdate, db: Session = Depends(get_db), actor: User = Depends(require_roles(Role.ADMIN))):
     confirm_password(actor, data.current_password)
     if data.role is not None:
-        raise HTTPException(403, "Roles can only be changed from the web console")
-    user = db.get(User, user_id)
-    if not user:
-        raise HTTPException(404, "User not found")
-    if user.id == actor.id and data.is_blocked is True:
-        raise HTTPException(409, "Administrator cannot block their own account")
-    previous_role = user.role
-    previous_blocked = user.is_blocked
-    if data.is_blocked is not None:
-        user.is_blocked = data.is_blocked
-        user.ban_reason = data.ban_reason if data.is_blocked else None
-        user.ban_until = datetime.fromisoformat(data.ban_until) if data.is_blocked and data.ban_until else None
+        raise HTTPException(403, "Roles can only be changed from the accounts console")
+    user = set_user_block(db, actor, user_id, blocked=data.is_blocked, reason=data.ban_reason, until=data.ban_until)
     if data.warning_message is not None:
         user.warning_message = data.warning_message.strip() or None
-    if user.role != previous_role:
-        audit(db, actor, "user", user.id, "USER_ROLE_CHANGED", {"from": previous_role.value, "to": user.role.value})
-    if user.is_blocked != previous_blocked:
-        user.token_version += 1
-        audit(db, actor, "user", user.id, "USER_BLOCKED" if user.is_blocked else "USER_UNBLOCKED", {"reason": user.ban_reason})
     db.commit()
     return {"id": user.id, "role": user.role, "is_blocked": user.is_blocked, "ban_reason": user.ban_reason, "ban_until": user.ban_until, "warning_message": user.warning_message}
 
@@ -231,14 +217,7 @@ def update_user(user_id: str, data: UserAdminUpdate, db: Session = Depends(get_d
 @router.post("/users/{user_id}/score")
 def adjust_score(user_id: str, data: ScoreAdjustment, db: Session = Depends(get_db), actor: User = Depends(require_roles(Role.ADMIN))):
     confirm_password(actor, data.current_password)
-    user = db.get(User, user_id)
-    if not user:
-        raise HTTPException(404, "User not found")
-    score = locked_score(db, user_id)
-    score.points += data.amount
-    db.flush()
-    db.add(ScoreTransaction(user_id=user_id, amount=data.amount, balance_after=score.points, reason=data.reason, actor_id=actor.id))
-    audit(db, actor, "user", user_id, "SCORE_ADJUSTED", {"amount": data.amount, "reason": data.reason, "balance": score.points})
+    score = adjust_user_score(db, actor, user_id, data.amount, data.reason)
     db.commit()
     return {"points": score.points}
 

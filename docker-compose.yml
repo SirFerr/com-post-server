@@ -137,6 +137,18 @@ services:
     ports: ["127.0.0.1:8300:8000"]
     depends_on:
       api: {condition: service_healthy}
+  accounts-console:
+    build: .
+    command: ["uvicorn", "app.accounts_web_service:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment: *web-environment
+    ports: ["127.0.0.1:8400:8000"]
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
   gateway:
     image: caddy:2
     ports: ["${COMPOST_BIND_ADDRESS:-127.0.0.1}:8000:8000"]

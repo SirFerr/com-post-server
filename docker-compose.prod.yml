@@ -259,6 +259,26 @@ services:
       resources:
         limits: {cpus: "1.0", memory: 512M}
 
+  accounts-console:
+    <<: *common
+    build: .
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
+    command: ["uvicorn", "app.accounts_web_service:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment: *web-environment
+    ports: ["127.0.0.1:8400:8000"]
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    deploy:
+      resources:
+        limits: {cpus: "1.0", memory: 512M}
+
   media-service:
     <<: *common
     build: .

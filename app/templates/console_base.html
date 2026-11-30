@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{% block title %}ComPost{% endblock %} · ComPost</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/admin.css?v=29">
+  <link rel="stylesheet" href="/static/console.css?v=1">
+  {% block console_styles %}{% endblock %}
+</head>
+<body>
+  <header class="console-header">
+    <div class="console-bar">
+      <a class="brand console-brand" href="{{ request.app.state.web_console.home }}"><span class="brand-mark" aria-hidden="true">C</span><strong>{{ request.app.state.web_console.title }}</strong></a>
+      <div class="console-account">
+        <span>{{ actor.email }}</span>
+        <form method="post" action="/web/logout">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button class="link-button">Выйти</button>
+        </form>
+      </div>
+    </div>
+  </header>
+  <main class="console-main">
+    {% block content %}{% endblock %}
+  </main>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

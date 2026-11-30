@@ -1,0 +1,15 @@
+.console-header { background: var(--panel); border-bottom: 1px solid var(--line); }
+.console-bar, .console-main { width: min(100% - 40px, 1080px); margin-inline: auto; }
+.console-bar, .console-brand, .console-account { display: flex; align-items: center; gap: 14px; }
+.console-bar { min-height: 68px; justify-content: space-between; }
+.console-main { padding-block: clamp(28px, 5vw, 60px); }
+.console-brand { white-space: nowrap; }
+.console-brand .brand-mark { width: 34px; height: 34px; font-size: 19px; }
+.console-account { font-size: .86rem; min-width: 0; }
+.console-account > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.console-account .link-button { padding: 8px 10px; }
+
+@media (max-width: 440px) {
+  .console-bar, .console-main { width: calc(100% - 28px); }
+  .console-account > span { display: none; }
+}

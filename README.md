@@ -28,6 +28,7 @@ docker compose exec -e BOOTSTRAP_ADMIN_EMAIL -e BOOTSTRAP_ADMIN_PASSWORD api pyt
 
 - API и Swagger — [localhost:8000/docs](http://localhost:8000/docs)
 - Основная панель — [localhost:8000/web](http://localhost:8000/web)
+- Управление учётными записями — [localhost:8400/web/users](http://localhost:8400/web/users)
 - ML-админка — [localhost:8300/web/ml](http://localhost:8300/web/ml)
 - Консоль хранилища фото — [localhost:9001](http://localhost:9001)
 - Grafana — [localhost:3000](http://localhost:3000)
@@ -41,6 +42,10 @@ docker compose exec -e BOOTSTRAP_ADMIN_EMAIL -e BOOTSTRAP_ADMIN_PASSWORD api pyt
 Локальные порты привязаны к loopback. Для теста с физического телефона задайте
 `COMPOST_BIND_ADDRESS` равным LAN-адресу компьютера и `S3_PUBLIC_ENDPOINT` равным
 `http://LAN-адрес:9000`. Корневой адрес `:8000/` перенаправляет в веб-панель.
+
+Учётные записи и роли администратор настраивает на отдельном порту `8400`.
+На удалённом сервере используйте SSH-туннель `ssh -N -L 8400:127.0.0.1:8400 user@compost-host`.
+Блокировка и разблокировка доступны на карточке пользователя в основной панели.
 
 Без Docker: `python -m venv .venv`, установить `requirements.txt`, затем `python -m app.seed` и `uvicorn app.main:app --reload`. Тесты: `pytest -q`.
 

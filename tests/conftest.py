@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import admin, web
+from app.accounts_web_service import app as accounts_web_app
 from app.api import composters
 from app.domain import storage
 from app.database import Base, SessionLocal, engine
@@ -54,6 +55,12 @@ def client():
 @pytest.fixture
 def ml_client():
     with TestClient(ml_web_app) as value:
+        yield value
+
+
+@pytest.fixture
+def accounts_client():
+    with TestClient(accounts_web_app) as value:
         yield value
 
 

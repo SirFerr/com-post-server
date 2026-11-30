@@ -38,6 +38,7 @@
 .annotation-toolbar span{font-size:12px;opacity:.8}
 .annotation-toolbar[hidden],.review-annotation-actions [hidden]{display:none}
 .review-annotation-actions{display:flex;flex-wrap:wrap;gap:8px}
+.appeal-decision-field{display:grid;gap:8px}
 .review-actions button:disabled{opacity:.5;cursor:default}
 .box-controls{position:absolute;z-index:4;display:flex;gap:6px;transform:translateX(-50%);pointer-events:auto}
 .box-controls[hidden]{display:none}

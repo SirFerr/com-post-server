@@ -37,7 +37,7 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="annotations" disabled>
           {% if appeal %}
-          <label>Причина решения<textarea name="comment" rows="3" maxlength="1000"></textarea></label>
+          <label class="appeal-decision-field">Причина решения<textarea name="comment" rows="3" maxlength="1000"></textarea></label>
           {% endif %}
           <div class="review-annotation-actions">
             <button type="button" class="secondary" data-annotation-edit>Изменить разметку</button>

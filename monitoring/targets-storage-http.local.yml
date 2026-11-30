@@ -1,0 +1,4 @@
+- targets: [http://minio:9000/health]
+  labels: {component: minio}
+- targets: [http://firmware-storage:9100/health]
+  labels: {component: firmware-storage}

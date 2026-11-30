@@ -370,6 +370,7 @@ services:
       - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
       - ./monitoring/alertmanager-targets.yml:/etc/prometheus/alertmanager-targets.yml:ro
       - ./monitoring/targets-http.yml:/etc/prometheus/targets-http.yml:ro
+      - ./monitoring/targets-storage-http.prod.yml:/etc/prometheus/targets-storage-http.yml:ro
       - ./monitoring/targets-tcp.prod.yml:/etc/prometheus/targets-tcp.yml:ro
       - prometheus-data:/prometheus
     depends_on: [blackbox-exporter, alertmanager]

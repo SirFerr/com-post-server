@@ -7,6 +7,7 @@ import re
 import uuid
 
 import boto3
+from botocore.config import Config
 from botocore.exceptions import ClientError
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, UploadFile
 from fastapi.responses import PlainTextResponse
@@ -33,6 +34,7 @@ def _storage(public: bool = False):
         endpoint_url=_setting("S3_PUBLIC_ENDPOINT" if public else "S3_ENDPOINT", "http://minio:9000"),
         aws_access_key_id=_setting("S3_ACCESS_KEY", "minioadmin"),
         aws_secret_access_key=_setting("S3_SECRET_KEY", "minioadmin"),
+        config=Config(signature_version="s3v4", s3={"addressing_style": "path"}) if public else None,
     )
 
 

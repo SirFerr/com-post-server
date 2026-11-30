@@ -45,7 +45,6 @@
 .ml-empty { margin: 10px 0 0; color: var(--muted); }
 
 .ml-dataset-editor [hidden] { display: none; }
-.ml-no-photos { margin: 0; }
 .ml-photo-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .ml-photo-filters label { display: grid; gap: 4px; color: var(--muted); font-size: .82rem; }
 .ml-photo-filters select { width: 100%; min-width: 0; }

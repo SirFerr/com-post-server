@@ -7,11 +7,10 @@
   <a class="button-link secondary-link" href="/web/ml">К датасетам</a>
 </header>
 
-{% if ml_samples %}
 <section class="panel ml-sample-selector" id="ml-sample-selection">
   <div class="ml-card-title">
     <h2>Фотографии</h2>
-    <span class="muted" id="ml-selected-count" role="status">Выбрано: {{ unused_samples }}</span>
+    <span class="muted" id="ml-selected-count" role="status" {% if not ml_samples %}hidden{% endif %}>Выбрано: {{ unused_samples }}</span>
   </div>
   <div class="ml-photo-filters">
     <label>Статус
@@ -38,7 +37,7 @@
       </select>
     </label>
   </div>
-  <div class="ml-sample-list" id="ml-sample-list">
+  <div class="ml-sample-list" id="ml-sample-list" {% if not ml_samples %}hidden{% endif %}>
     {% for row in ml_samples %}
     {% set state = 'archived' if row.archived else 'used' if row.used_versions else 'unused' %}
     <div class="ml-sample-row" data-ml-state="{{ state }}" data-ml-source="{{ row.source_type }}" data-ml-annotated="{{ 'true' if row.annotations else 'false' }}" data-ml-trained="{{ 'true' if row.trained else 'false' }}">
@@ -55,8 +54,8 @@
     </div>
     {% endfor %}
   </div>
-  <p class="muted ml-filter-empty" id="ml-filter-empty" hidden>Нет фото по фильтрам</p>
-  <div class="ml-sample-actions">
+  <p class="muted ml-filter-empty" id="ml-filter-empty" role="status" {% if ml_samples %}hidden{% endif %}>Нет фотографий</p>
+  <div class="ml-sample-actions" id="ml-sample-actions" {% if not ml_samples %}hidden{% endif %}>
     <div><button type="button" class="secondary" data-ml-select="visible">Выбрать показанные</button><button type="button" class="secondary" data-ml-select="none">Снять выбор</button></div>
     <div><button type="button" class="secondary" id="ml-archive-selected">В архив</button><button type="button" class="secondary" id="ml-restore-selected" hidden>Восстановить</button><button type="button" id="ml-create-dataset">Создать версию</button></div>
   </div>
@@ -83,13 +82,10 @@
     <p class="muted" role="status">Обведите загрязнение на фото.</p>
   </form>
 </dialog>
-{% else %}
-<p class="muted ml-no-photos">Нет фотографий</p>
-{% endif %}
 
 <details class="panel compact-details ml-manual-details" {% if not ml_samples %}open{% endif %}>
   <summary>
-    <strong>Добавить фото</strong>
+    <strong>Загрузить фото вручную</strong>
     <span class="ml-disclosure-icon" aria-hidden="true"></span>
   </summary>
   <div class="details-body ml-upload-panel">
@@ -98,7 +94,7 @@
       <input type="hidden" name="annotations" value="[]" id="ml-annotations">
       <div class="ml-upload-fields">
         <label>Класс<select name="label" id="ml-label"><option value="CLEAN">Чистый компост</option><option value="CONTAMINATION">Загрязнение</option></select></label>
-        <label>Источник<input name="source_group" placeholder="Ручная загрузка" maxlength="120"></label>
+        <label>Группа снимков<input name="source_group" placeholder="Например, компостер № 2" maxlength="120"></label>
         <label>Фото<input type="file" name="file" id="ml-photo" accept="image/jpeg,image/png,image/webp" required></label>
       </div>
       <div class="ml-annotator" id="ml-annotator" hidden><img alt="Разметка ML-примера"><canvas></canvas></div>
@@ -123,6 +119,7 @@
   const count = document.getElementById('ml-selected-count');
   const list = document.getElementById('ml-sample-list');
   const empty = document.getElementById('ml-filter-empty');
+  const sampleActions = document.getElementById('ml-sample-actions');
   const selectVisible = selector.querySelector('[data-ml-select="visible"]');
   const clear = selector.querySelector('[data-ml-select="none"]');
   const archive = document.getElementById('ml-archive-selected');
@@ -177,6 +174,12 @@
     const archived = state.value === 'archived';
     list.hidden = rows.every(row => row.hidden);
     empty.hidden = !list.hidden;
+    if (list.hidden) {
+      empty.textContent = source.value === 'moderated' && !rows.some(row => row.dataset.mlSource === 'moderated')
+        ? 'Нет фото после модерации'
+        : rows.length ? 'Нет фото по фильтрам' : 'Нет фотографий';
+    }
+    sampleActions.hidden = count.hidden = list.hidden;
     archive.hidden = create.hidden = archived;
     restore.hidden = !archived;
     update();

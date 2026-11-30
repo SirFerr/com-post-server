@@ -104,7 +104,10 @@ def test_web_ml_manual_upload_adds_trainable_sample(ml_client, monkeypatch):
     assert 'action="/web/ml/samples"' in create_page.text
     assert 'id="ml-annotator"' in create_page.text
     assert "Нет фотографий" in create_page.text
-    assert 'id="ml-filter-state"' not in create_page.text
+    assert 'id="ml-filter-state"' in create_page.text
+    assert 'value="untrained"' in create_page.text
+    assert 'value="moderated"' in create_page.text
+    assert 'id="ml-sample-actions" hidden' in create_page.text
     boxes = [{"x": 0.1, "y": 0.2, "width": 0.3, "height": 0.4, "label": "contamination"}]
     upload = ml_client.post(
         "/web/ml/samples",

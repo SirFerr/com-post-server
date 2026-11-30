@@ -8,7 +8,3 @@
   labels: {component: media-service}
 - targets: [http://telemetry-service:8004/health]
   labels: {component: telemetry-service}
-- targets: [http://minio:9000/minio/health/live]
-  labels: {component: minio}
-- targets: [http://firmware-storage:9100/minio/health/live]
-  labels: {component: firmware-storage}

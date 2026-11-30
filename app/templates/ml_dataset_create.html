@@ -154,7 +154,7 @@
       form.appendChild(input);
     });
   };
-  const selectedForDataset = () => checked().filter(row => row.dataset.mlState !== 'archived');
+  const selectedForDataset = () => checked(true).filter(row => row.dataset.mlState !== 'archived');
   const update = () => {
     const archived = state.value === 'archived';
     const selectedVisible = checked(true).length;

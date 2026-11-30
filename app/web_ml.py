@@ -108,7 +108,7 @@ def create_dataset_page(request: Request, db: Session = Depends(get_db), actor: 
             if identifier:
                 sample_usage.setdefault(identifier, []).append(version.version)
     trained_versions = set(db.scalars(select(ModelTrainingRun.dataset_version).where(
-        ModelTrainingRun.status.in_(["PASSED", "REJECTED"]),
+        ModelTrainingRun.status.in_(["PASSED", "REJECTED", "DEPLOYED"]),
     )))
 
     archived_ids = set(db.scalars(select(MLDatasetPhotoArchive.source_key)).all())

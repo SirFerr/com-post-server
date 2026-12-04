@@ -23,7 +23,7 @@ MATERIALS = {
 }
 
 
-def test_sample_groups(table, per_group: int, seed: int):
+def grouped_annotations(table):
     annotations = defaultdict(list)
     columns = ["image_id", "material", "x1", "y1", "x2", "y2"]
     for row in table.read(columns=columns).to_pylist():
@@ -34,6 +34,11 @@ def test_sample_groups(table, per_group: int, seed: int):
         matched = [name for name, materials in MATERIALS.items() if present & materials]
         if len(matched) == 1:
             groups[matched[0]].append(key)
+    return annotations, groups
+
+
+def test_sample_groups(table, per_group: int, seed: int):
+    annotations, groups = grouped_annotations(table)
     rng = random.Random(seed)
     selected = {}
     for group, materials in MATERIALS.items():
@@ -42,8 +47,13 @@ def test_sample_groups(table, per_group: int, seed: int):
             raise ValueError(f"Not enough exclusive {group} examples: found {len(pool)}")
         for key in rng.sample(pool, per_group):
             rows = [r for r in annotations[key] if r["material"] in materials]
-            selected[key] = (group, np.array([[r[c] for c in columns[2:]] for r in rows if all(r[c] is not None for c in columns[2:])]).reshape(-1, 4))
+            selected[key] = (group, annotation_boxes(rows))
     return selected
+
+
+def annotation_boxes(rows):
+    keys = ("x1", "y1", "x2", "y2")
+    return np.array([[row[key] for key in keys] for row in rows if all(row[key] is not None for key in keys)]).reshape(-1, 4)
 
 
 def localized(predictions, targets) -> bool:

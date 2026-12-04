@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import numpy as np
 from PIL import Image
 
+from ml_runtime.candidate import CandidateReport
 from ml_runtime.inference import heuristic_prediction, prediction_from_session
 from ml_runtime.preprocessing import prepare
 
@@ -13,6 +14,13 @@ def test_prepare_returns_normalized_batched_chw_tensor():
     assert tensor.shape == (1, 3, 640, 640)
     assert tensor.dtype == np.float32
     assert 0.0 <= float(tensor.min()) <= float(tensor.max()) <= 1.0
+
+
+def test_experimental_candidate_defaults_to_v1_and_accepts_its_own_name():
+    fields = dict(status="EXPERIMENTAL", production_eligible=False, onnx_verified=True,
+                  onnx_sha256="0" * 64, image_size=640, confidence_threshold=0.09)
+    assert CandidateReport(**fields).model_name == "compost-rt-detr-v1"
+    assert CandidateReport(**fields, model_name="compost-rt-detr-v2").model_name == "compost-rt-detr-v2"
 
 
 def test_blue_image_is_rejected_by_baseline_heuristic():

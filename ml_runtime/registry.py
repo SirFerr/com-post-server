@@ -24,7 +24,7 @@ class LoadedModel:
     @property
     def name(self) -> str:
         if self.candidate_report is not None:
-            return "compost-rt-detr-v1"
+            return self.candidate_report.model_name
         return f"trained-{self.metadata['run_id']}"
 
 

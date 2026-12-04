@@ -39,8 +39,8 @@ python -m tools.train_tuw_candidate ./research-data ./research-candidate --devic
 ```
 
 Для проверки переноса на фотографии пользователей скачайте закреплённый Parquet
-из [Bower Waste Annotations](https://huggingface.co/datasets/BowerApp/bower-waste-annotations/tree/d76ea26fd69100d6ceac985721e4e1aba2ebc4cd)
-и установите `pyarrow==26.0.1`. Запустите `python -m tools.evaluate_bower_candidate /path/to/bower.parquet ./research-candidate`.
+из [Bower Waste Annotations](https://huggingface.co/datasets/BowerApp/bower-waste-annotations/tree/d76ea26fd69100d6ceac985721e4e1aba2ebc4cd).
+Запустите `python -m tools.evaluate_bower_candidate /path/to/bower.parquet ./research-candidate`.
 Он берёт по 30 снимков мягкого пластика, твёрдого пластика, металла и стекла.
 Авторы набора — команда Bower (Sugi Group AB), лицензия MIT. Органика в
 выбранной версии отсутствует; этот тест измеряет обнаружение известных примесей
@@ -54,6 +54,14 @@ ComPost и существующая процедура контроля каче
 примеси, а требования к приёмке материалов определяются правилами конкретного
 компостера. В частности, одно изображение упаковки редко подтверждает её
 сертификацию для компостирования.
+
+## Эксперимент v2
+
+Во втором кандидате продолжили обучение чекпоинта v1 на тренировочных
+снимках TU Wien и добавили 160 снимков Bower. На отложенных фото Bower
+локализация стала лучше. На тесте TU Wien модель нашла меньше загрязнённых
+закладок при том же числе ложных тревог.
+[Источники, воспроизведение и сравнение с готовой моделью](ml-data-sources.md)
 
 ## Доступ к ML-админке
 

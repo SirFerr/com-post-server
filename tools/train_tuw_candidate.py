@@ -1,6 +1,7 @@
 
 """Train an RT-DETR contamination candidate from a prepared TU Wien manifest."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -9,7 +10,7 @@ from PIL import Image
 import torch
 from torch.utils.data import DataLoader, Dataset
 from torchvision.ops import box_convert, box_iou
-from transformers import RTDetrForObjectDetection
+from transformers import RTDetrConfig, RTDetrForObjectDetection
 
 from ml_runtime.preprocessing import prepare
 
@@ -120,6 +121,8 @@ class DeploymentOutput(torch.nn.Module):
 
 
 def train(args):
+    from safetensors.torch import load_model, save_model
+
     torch.manual_seed(args.seed)
     device = torch.device(args.device)
     if device.type == "cuda":
@@ -133,23 +136,37 @@ def train(args):
                         shuffle=key == "train", pin_memory=device.type == "cuda", collate_fn=collate)
         for key, subset in splits.items()
     }
-    source = str(args.base_dir) if args.base_dir else BASE
-    model = RTDetrForObjectDetection.from_pretrained(
-        source, revision=REVISION if not args.base_dir else None, num_labels=1,
-        id2label={0: "contamination"}, label2id={"contamination": 0},
-        ignore_mismatched_sizes=True, disable_custom_kernels=True,
-    ).to(device)
+    resumed = None
+    if args.resume_from:
+        weights = args.resume_from / "model.safetensors"
+        config = RTDetrConfig.from_pretrained(args.resume_from, local_files_only=True, disable_custom_kernels=True)
+        if config.num_labels != 1 or config.id2label != {0: "contamination"}:
+            raise ValueError("Expected a one-class contamination checkpoint")
+        model = RTDetrForObjectDetection(config)
+        load_model(model, str(weights))
+        with weights.open("rb") as stream:
+            resumed = {"checkpoint_sha256": hashlib.file_digest(stream, "sha256").hexdigest()}
+    else:
+        source = str(args.base_dir) if args.base_dir else BASE
+        model = RTDetrForObjectDetection.from_pretrained(
+            source, revision=REVISION if not args.base_dir else None, num_labels=1,
+            id2label={0: "contamination"}, label2id={"contamination": 0},
+            ignore_mismatched_sizes=True, disable_custom_kernels=True,
+        )
+    model.to(device)
     backbone, heads = [], []
     for name, param in model.named_parameters():
         (backbone if "backbone" in name else heads).append(param)
-    optimizer = torch.optim.AdamW([{"params": backbone, "lr": 2e-5}, {"params": heads, "lr": 1e-4}], weight_decay=1e-4)
-    schedule = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, args.epochs, eta_min=5e-6)
+    optimizer = torch.optim.AdamW(
+        [{"params": backbone, "lr": 2e-5 * args.lr_scale}, {"params": heads, "lr": 1e-4 * args.lr_scale}],
+        weight_decay=1e-4,
+    )
+    schedule = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, args.epochs, eta_min=5e-6 * args.lr_scale)
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     model_path = output / "model.safetensors"
     history = []
     best_ap = -1.0
-    from safetensors.torch import load_model, save_model
 
     for epoch in range(args.epochs):
         model.train()
@@ -184,32 +201,46 @@ def train(args):
         "status": "EXPERIMENTAL", "production_eligible": False,
         "initial_weights": BASE, "initial_revision": REVISION, "initial_weights_license": "Apache-2.0",
         "dataset": {key: data[key] for key in ("source", "license", "summary", "excluded")},
-        "protocol": "Chronological partition by capture day; all images are from one household",
+        "protocol": "TU Wien photographs come from one household and are split chronologically by capture day",
         "epochs": args.epochs, "seed": args.seed, "image_size": SIZE,
         "confidence_threshold": threshold,
         "validation": {**image_metrics(validation, threshold), "ap50": best_ap},
         "test": {**image_metrics(test, threshold), "ap50": average_precision(test)},
     }
+    if resumed:
+        summary["fine_tuned_from"] = resumed
+        summary["lr_scale"] = args.lr_scale
+    if "additional_training" in data:
+        summary["dataset"]["additional_training"] = data["additional_training"]
+        summary["protocol"] += ". Validation and test contain only TU Wien photographs."
     (output / "report.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     example = next(iter(loaders["test"]))[0][:1]
-    export_candidate(model, example, output)
+    export_candidate(model, example, output, args.model_name)
 
 
-def export_candidate(model, example, output: Path) -> None:
+def export_candidate(model, example, output: Path, model_name: str | None = None) -> None:
     report_path = output / "report.json"
     summary = json.loads(report_path.read_text(encoding="utf-8"))
     model = model.eval().cpu()
     export = DeploymentOutput(model).eval()
     with torch.inference_mode():
         reference = export(example).numpy()
-    torch.onnx.export(export, (example,), str(output / "model.onnx"), input_names=["images"],
+    model_path = output / "model.onnx"
+    torch.onnx.export(export, (example,), str(model_path), input_names=["images"],
                       output_names=["detections"], opset_version=17, dynamo=False, external_data=False)
     import onnxruntime as ort
 
-    runtime = ort.InferenceSession(str(output / "model.onnx"), providers=["CPUExecutionProvider"])
+    runtime = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
     actual = runtime.run(None, {"images": example.numpy()})[0]
     np.testing.assert_allclose(actual, reference, atol=0.02, rtol=0.002)
     summary["onnx_verified"] = True
+    with model_path.open("rb") as weights:
+        summary["onnx_sha256"] = hashlib.file_digest(weights, "sha256").hexdigest()
+    if model_name is not None:
+        summary["model_name"] = model_name
+    from ml_runtime.candidate import CandidateReport
+
+    CandidateReport.model_validate(summary)
     report_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(json.dumps(summary), flush=True)
 
@@ -218,16 +249,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--base-dir", type=Path)
+    initialization = parser.add_mutually_exclusive_group()
+    initialization.add_argument("--base-dir", type=Path)
+    initialization.add_argument("--resume-from", type=Path, help="Initialize from a trained contamination checkpoint")
+    parser.add_argument("--lr-scale", type=float, default=1)
     parser.add_argument("--batch", type=int, default=4)
     parser.add_argument("--epochs", type=int, default=12)
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--model-name", help="Model identifier exposed by the inference service")
     parser.add_argument("--export-only", action="store_true", help="Export and verify a completed checkpoint without retraining")
     args = parser.parse_args()
+    if not 0 < args.lr_scale < float("inf"):
+        parser.error("--lr-scale must be positive and finite")
+    if args.resume_from and args.resume_from.resolve() == args.output.resolve():
+        parser.error("--resume-from and output must be different directories")
     if args.export_only:
         from safetensors.torch import load_model
-        from transformers import RTDetrConfig
 
         model = RTDetrForObjectDetection(RTDetrConfig.from_pretrained(args.output, local_files_only=True))
         load_model(model, str(args.output / "model.safetensors"))
@@ -235,7 +273,7 @@ def main():
         sample = next(row for row in manifest["samples"] if row["split"] == "test")
         with Image.open(args.dataset / "images" / sample["image"]) as image:
             example = torch.from_numpy(prepare(image, SIZE))
-        export_candidate(model, example, args.output)
+        export_candidate(model, example, args.output, args.model_name)
     else:
         train(args)
 

@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 
 class CandidateReport(BaseModel):
+    model_name: str = Field(default="compost-rt-detr-v1", pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")
     status: Literal["EXPERIMENTAL"]
     production_eligible: Literal[False]
     onnx_verified: Literal[True]

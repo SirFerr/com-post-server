@@ -20,7 +20,7 @@
 | [UC Food Waste, University of Canberra](https://github.com/CollaborativeRoboticsLab/UC-Food-Waste) | 542 кадра пищевых отходов в лаборатории, включая RGB, мультиспектральное и тепловое изображение. Источник оставлен для исследования. В репозитории авторов условия использования изображений явно не указаны. |
 | [SortWaste](https://sortwaste.di.ubi.pt/) | 5 261 промышленный кадр с рамками на конвейере. Может подойти для проверки на перекрывающихся объектах. Условия повторного использования нужно сверить у авторов. |
 | [ZeroWaste Contamination, Roboflow](https://universe.roboflow.com/zerowaste-data/zerowaste-contamination) | Готовый детектор металла, картона и пластика из промышленного набора. Авторы указывают в описании набора CC BY-NC 4.0. Проверка ComPost выполнена на доступном локальном ONNX MIRA. |
-| [MIRA EXP-019, Jeremy341](https://huggingface.co/Jeremy341/MIRA-AI) | Готовый YOLO11n с ONNX. Зафиксирована ревизия `77320d9f5f0b2bfe42ad8ef9b469052c023fd175`. В сравнении учитывались стекло, металл и пластик. |
+| [MIRA EXP-019, Jeremy341](https://huggingface.co/Jeremy341/MIRA-AI) | Готовый YOLO11n с PyTorch-чекпоинтом для дообучения и ONNX для проверки. Зафиксирована ревизия `77320d9f5f0b2bfe42ad8ef9b469052c023fd175`. В сравнении учитывались стекло, металл и пластик. |
 
 ## Сравнение на одних и тех же кадрах
 
@@ -51,4 +51,10 @@ python -m tools.evaluate_mira_candidate ./research-data ./mira_exp019.onnx ./mir
 ```
 
 Для сравнения с готовой моделью используйте закреплённый файл ONNX MIRA.
-[Вес MIRA EXP-019](https://huggingface.co/Jeremy341/MIRA-AI/resolve/77320d9f5f0b2bfe42ad8ef9b469052c023fd175/mira_exp019.onnx)
+[Экспорт MIRA EXP-019 в ONNX](https://huggingface.co/Jeremy341/MIRA-AI/resolve/77320d9f5f0b2bfe42ad8ef9b469052c023fd175/mira_exp019.onnx)
+
+Для дообучения с весов MIRA используйте [чекпоинт PyTorch](../models/mira/mira_exp019.pt)
+как стартовую модель. SHA-256 файла
+`62d4663ff32f7dd5c6f89a4df008bd8d9c9e4d1025b8b3281f6df57a3105794d`.
+[Исходный чекпоинт в закреплённой ревизии](https://huggingface.co/Jeremy341/MIRA-AI/resolve/77320d9f5f0b2bfe42ad8ef9b469052c023fd175/mira_exp019.pt) ·
+[Лицензия MIT](../models/mira/LICENSE)
